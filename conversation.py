@@ -1,0 +1,80 @@
+"""会话分组与文字/语音上下文组装。"""
+import hashlib
+import json
+from datetime import timedelta
+
+
+def conversation_key(row):
+    room = (row.get('room_id') or '').strip()
+    if room:
+        return 'room:' + room
+    parties = sorted({row.get('from_id'), row.get('receive_id')} - {None, ''})
+    if len(parties) != 2:
+        raise ValueError('私聊缺少明确的发送/接收方')
+    return 'private:' + json.dumps(parties, ensure_ascii=False)
+
+
+def split_sessions(rows, gap_minutes=30):
+    if gap_minutes <= 0:
+        raise ValueError('会话间隔必须大于0')
+    groups = {}
+    for row in rows:
+        if row.get('is_revoke') not in (None, 0) or row.get('del_flag') not in (None, 0):
+            continue
+        key = conversation_key(row)
+        groups.setdefault(key, []).append(row)
+    sessions = []
+    for key, messages in groups.items():
+        messages.sort(key=lambda r: (r['msg_time'], r['id']))
+        current = []
+        for row in messages:
+            if current and row['msg_time'] - current[-1]['msg_time'] > timedelta(minutes=gap_minutes):
+                sessions.append((key, current))
+                current = []
+            current.append(row)
+        if current:
+            sessions.append((key, current))
+    return sorted(sessions, key=lambda pair: (pair[1][0]['msg_time'], pair[0]))
+
+
+def message_text(row):
+    typ = row['msg_type']
+    if typ == 'voice':
+        value = row.get('all_channel_text')
+        return (value, 'transcript') if value and value.strip() else ('[语音尚无有效转写]', 'missing_transcript')
+    if typ == 'meeting_voice_call':
+        return '[完整电话录音，需按左右声道单独总结，本会话不推断其内容]', 'unparsed_call'
+    if typ == 'text':
+        try:
+            content = json.loads(row.get('content') or '{}')
+            value = content.get('text', {}).get('content')
+            if isinstance(value, str) and value.strip():
+                return value, 'text'
+        except (ValueError, AttributeError):
+            pass
+        return '[文字消息结构无法解析]', 'unparsed_text'
+    return f'[未解析的消息类型:{typ}]', 'unsupported'
+
+
+def build_context(key, messages, gap_minutes):
+    senders = {}
+    channels = {}
+    timeline = []
+    details = []
+    for row in messages:
+        sender = row.get('from_id')
+        # 无发送者时按消息隔离，不能把所有未知发送者合成一个人。
+        sender_key = sender or f'unknown-message-{row["id"]}'
+        label = senders.setdefault(sender_key, f'发送者{len(senders)+1}')
+        text, status = message_text(row)
+        if status in ('text', 'transcript'):
+            channels.setdefault(label, []).append(text)
+        stamp = row['msg_time'].isoformat()
+        timeline.append(f'[message_id={row["id"]} time={stamp} speaker={label} type={row["msg_type"]}]\n{text}')
+        details.append(dict(source_message_id=row['id'],sender_id=sender,speaker_label=label,
+                            msg_time=stamp,msg_type=row['msg_type'],text_status=status,text=text))
+    session_id = hashlib.sha256(json.dumps([key,messages[0]['id'],gap_minutes,'session-v1'],ensure_ascii=False).encode()).hexdigest()
+    digest = hashlib.sha256(json.dumps(details,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+    return dict(session_id=session_id,conversation_key=key,input_hash=digest,
+                timeline='\n'.join(timeline),channels={k:'\n'.join(v) for k,v in channels.items()},
+                messages=details,missing_count=sum(d['text_status'] not in ('text','transcript') for d in details))

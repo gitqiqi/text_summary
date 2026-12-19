@@ -1,0 +1,157 @@
+"""从原始消息恢复会话上下文；默认预览，有语音的会话组才进入总结。"""
+import argparse
+import json
+import os
+import sys
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import psycopg2
+from psycopg2 import sql
+from psycopg2.extras import RealDictCursor
+from dotenv import load_dotenv
+from conversation import split_sessions, build_context
+from summarize import summarize
+
+
+def parse_time(value):
+    dt = datetime.fromisoformat(value)
+    return dt.replace(tzinfo=ZoneInfo('Asia/Shanghai')) if dt.tzinfo is None else dt
+
+
+def utc_naive(value):
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def upsert(cur, table, values, keys):
+    cur.execute(sql.SQL('INSERT INTO bi.{} ({}) VALUES ({}) ON CONFLICT ({}) DO UPDATE SET {}').format(
+        sql.Identifier(table),sql.SQL(',').join(map(sql.Identifier,values)),
+        sql.SQL(',').join(sql.Placeholder() for _ in values),sql.SQL(',').join(map(sql.Identifier,keys)),
+        sql.SQL(',').join(sql.SQL('{}=EXCLUDED.{}').format(sql.Identifier(k),sql.Identifier(k)) for k in values if k not in keys)),list(values.values()))
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--start',required=True,type=parse_time)
+    p.add_argument('--end',required=True,type=parse_time)
+    p.add_argument('--gap-minutes',type=int,default=30)
+    p.add_argument('--padding-hours',type=int,default=24)
+    p.add_argument('--max-messages',type=int,default=20000)
+    p.add_argument('--limit',type=int,default=10)
+    p.add_argument('--anchor-id',type=int,help='只处理该消息所属私聊/群聊，首次验证推荐使用')
+    p.add_argument('--write',action='store_true')
+    p.add_argument('--summary-version',default='session-v1-education-v3')
+    a=p.parse_args()
+    if a.end<=a.start or min(a.gap_minutes,a.padding_hours,a.max_messages,a.limit)<=0:
+        p.error('时间区间和数量参数必须有效')
+    if a.padding_hours*60<=a.gap_minutes:
+        p.error('上下文扩展范围必须大于分组间隔')
+    load_dotenv(Path(__file__).with_name('.env'))
+    conn=psycopg2.connect(host=os.environ['DB_HOLOGRES_HOST'],port=os.getenv('DB_HOLOGRES_PORT','80'),
+        user=os.environ['DB_HOLOGRES_USER'],password=os.environ['DB_HOLOGRES_PASSWORD'],
+        database=os.getenv('DB_HOLOGRES_DATABASE','db'),connect_timeout=20)
+    conn.autocommit=True
+    start=a.start-timedelta(hours=a.padding_hours);end=a.end+timedelta(hours=a.padding_hours)
+    batch=str(uuid.uuid4())
+    try:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SET statement_timeout='120s'")
+            cur.execute("SET TIME ZONE 'UTC'")
+            extra_filter=''
+            extra_params=[]
+            if a.anchor_id is not None:
+                cur.execute('SELECT room_id,from_id,receive_id FROM book.we_chat_data WHERE id=%s AND msg_time >= %s AND msg_time < %s',
+                            (a.anchor_id,start,end))
+                anchor=cur.fetchone()
+                if not anchor:
+                    raise ValueError('anchor-id不在读取时间范围内')
+                if anchor['room_id']:
+                    extra_filter=' AND room_id=%s'
+                    extra_params=[anchor['room_id']]
+                else:
+                    if not anchor['from_id'] or not anchor['receive_id']:
+                        raise ValueError('anchor消息缺少双方身份')
+                    extra_filter=" AND coalesce(room_id,'')='' AND ((from_id=%s AND receive_id=%s) OR (from_id=%s AND receive_id=%s))"
+                    extra_params=[anchor['from_id'],anchor['receive_id'],anchor['receive_id'],anchor['from_id']]
+            # 先在原始消息表选定范围，再按消息ID关联转写，避免遍历全部转写表。
+            cur.execute(f'''WITH source AS (
+                SELECT id,chat_md5,room_id,from_id,receive_id,msg_time,msg_type,content,is_revoke,del_flag
+                FROM book.we_chat_data
+                WHERE msg_time >= %s AND msg_time < %s {extra_filter} ORDER BY msg_time,id LIMIT %s
+            ) SELECT s.*, c.all_channel_text FROM source s
+              LEFT JOIN bi.call_to_text c ON c.id=s.id AND s.msg_type='voice'
+              ORDER BY s.msg_time,s.id''',[start,end]+extra_params+[a.max_messages+1])
+            rows=cur.fetchall()
+            if len(rows)>a.max_messages:
+                raise ValueError('读取范围超过max-messages，拒绝截断上下文；请缩小区间或提高上限')
+            sessions=split_sessions(rows,a.gap_minutes)
+            processed=0;boundary_skipped=0
+            for key,messages in sessions:
+                # 只处理在目标范围内出现过语音的组，包含组内目标范围之外的上下文。
+                if not any(m['msg_type']=='voice' and a.start<=m['msg_time']<a.end for m in messages):
+                    continue
+                if messages[0]['msg_time']<=start+timedelta(minutes=a.gap_minutes) or messages[-1]['msg_time']>=end-timedelta(minutes=a.gap_minutes):
+                    boundary_skipped+=1
+                    continue
+                context=build_context(key,messages,a.gap_minutes)
+                base=dict(session_id=context['session_id'],summary_version=a.summary_version,
+                    conversation_key=key,session_start=utc_naive(messages[0]['msg_time']),
+                    session_end=utc_naive(messages[-1]['msg_time']),gap_minutes=a.gap_minutes,
+                    message_count=len(messages),voice_count=sum(m['msg_type']=='voice' for m in messages),
+                    missing_count=context['missing_count'],input_hash=context['input_hash'])
+                if a.write:
+                    cur.execute('SELECT input_hash,status FROM bi.chat_session_summary WHERE session_id=%s AND summary_version=%s',
+                                (context['session_id'],a.summary_version))
+                    old=cur.fetchone()
+                    if old and old['status']=='success' and old['input_hash']==context['input_hash']:
+                        continue
+                meta={}
+                try:
+                    result=summarize(context['timeline'],msg_type='conversation',speaker_sources=context['channels'],metadata=meta)
+                    if context['missing_count']:
+                        result['quality_flags']=list(dict.fromkeys(result['quality_flags']+['unparsed_messages']))
+                except Exception as exc:
+                    # 本轮不覆盖旧成功结果；预览也明确停止，避免遗漏会话。
+                    raise RuntimeError(f'session={context["session_id"]} {type(exc).__name__}: {str(exc) if isinstance(exc,ValueError) else "接口调用失败"}') from None
+                if a.write:
+                    values=dict(base,**meta,summary_text=result['summary'],result_json=json.dumps(result,ensure_ascii=False),
+                        status='success',error_code=None,run_id=str(uuid.uuid4()),batch_id=batch,
+                        model_name=os.getenv('LLM_MODEL','qwen3-8b'),model_id=os.getenv('LLM_MODEL_ID'),
+                        model_revision=os.getenv('LLM_MODEL_REVISION'),quantization=os.getenv('LLM_QUANTIZATION'),
+                        serving_engine_version=os.getenv('LLM_ENGINE_VERSION'),prompt_version='education-v3-session1')
+                    conn.autocommit=False
+                    try:
+                        upsert(cur,'chat_session_summary',values,('session_id','summary_version'))
+                        cur.execute('DELETE FROM bi.chat_session_message WHERE session_id=%s AND summary_version=%s',
+                                    (context['session_id'],a.summary_version))
+                        for detail in context['messages']:
+                            detail=dict(detail)
+                            detail['text_content']=detail.pop('text')
+                            detail['msg_time']=utc_naive(datetime.fromisoformat(detail['msg_time']))
+                            upsert(cur,'chat_session_message',dict(detail,session_id=context['session_id'],summary_version=a.summary_version),
+                                   ('session_id','summary_version','source_message_id'))
+                        conn.commit()
+                    except Exception:
+                        conn.rollback();raise
+                    finally:
+                        conn.autocommit=True
+                print(json.dumps(dict(session_id=context['session_id'],message_count=len(messages),missing_count=context['missing_count'],
+                    source_ids=[m['id'] for m in messages],summary=result,usage=meta,written=a.write),ensure_ascii=False,default=str),flush=True)
+                processed+=1
+                if processed>=a.limit:break
+            print(json.dumps(dict(processed=processed,boundary_skipped=boundary_skipped,scanned_messages=len(rows))))
+    finally:
+        conn.close()
+
+
+if __name__=='__main__':
+    try:
+        import fcntl
+        with open(Path(__file__).with_name('.summary_sessions.lock'),'a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            main()
+    except Exception as exc:
+        print(f'会话处理停止：{type(exc).__name__}: {exc}',file=sys.stderr)
+        sys.exit(1)

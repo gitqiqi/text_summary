@@ -1,0 +1,41 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+from conversation import split_sessions,build_context
+
+class SessionTests(unittest.TestCase):
+    def row(self,i,minutes=0,**kwargs):
+        return dict(id=i,from_id='a',receive_id='b',room_id=None,
+            msg_time=datetime(2026,9,1,tzinfo=timezone.utc)+timedelta(minutes=minutes),
+            msg_type='text',content='{"text":{"content":"周末上午可以吗"}}',**kwargs)
+
+    def test_both_directions_same_session_and_gap_split(self):
+        a=self.row(1);b=self.row(2,10);b.update(from_id='b',receive_id='a')
+        groups=split_sessions([self.row(3,45),b,a])
+        self.assertEqual([len(g[1]) for g in groups],[2,1])
+
+    def test_group_rooms_do_not_mix(self):
+        a=self.row(1);b=self.row(2);a['room_id']='room1';b['room_id']='room2'
+        self.assertEqual(len(split_sessions([a,b])),2)
+
+    def test_voice_uses_transcript_not_json(self):
+        row=self.row(1);row.update(msg_type='voice',all_channel_text='对的，上午。')
+        key,messages=split_sessions([row])[0]
+        context=build_context(key,messages,30)
+        self.assertEqual(context['channels']['发送者1'],'对的，上午。')
+
+    def test_missing_voice_and_unparsed_attachment_preserved(self):
+        a=self.row(1);a.update(msg_type='voice');b=self.row(2);b.update(msg_type='image')
+        key,messages=split_sessions([a,b])[0]
+        context=build_context(key,messages,30)
+        self.assertEqual(context['missing_count'],2)
+        self.assertFalse(context['channels'])
+
+    def test_revoked_excluded_and_hash_changes(self):
+        a=self.row(1);b=self.row(2,is_revoke=1)
+        key,messages=split_sessions([a,b])[0]
+        self.assertEqual(len(messages),1)
+        c=build_context(key,messages,30)
+        a['content']='{"text":{"content":"改到下午"}}'
+        d=build_context(key,messages,30)
+        self.assertEqual(c['session_id'],d['session_id'])
+        self.assertNotEqual(c['input_hash'],d['input_hash'])

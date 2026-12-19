@@ -128,3 +128,11 @@ python3 summarize.py examples/text.txt
 新版增加学习情况、诉求限制、明确购买意向及服务跟进标签。
 含义、统计口径和当前未实现项见 `docs/tag_dimensions.md`。
 模型输出仍通过原文证据和声道校验，建议先预览，不直接批量写库。
+
+## 会话上下文总结（推荐的新流程）
+
+短语音应结合原始会话文字及其他语音。新版使用 `summarize_sessions.py`，
+从 `book.we_chat_data` 还原消息，按ID关联语音转写，按会话和时间间隔汇总。
+完整说明与试跑命令见 `docs/conversation_pipeline.md`，
+两张新目标表DDL见 `sql/003_conversation_tables.sql`。
+旧 `summarize_db.py` 不代表会话总结，不要用于会话级业务统计。

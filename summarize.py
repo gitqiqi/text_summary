@@ -29,7 +29,7 @@ OUTPUT_SCHEMA = {
     'additionalProperties': False,
 }
 
-def summarize(text, *, msg_type="voice", left_text="", right_text="", metadata=None):
+def summarize(text, *, msg_type="voice", left_text="", right_text="", metadata=None, speaker_sources=None):
     if not text.strip():
         raise ValueError('文本为空')
     if len(text) > 6000:
@@ -39,6 +39,10 @@ def summarize(text, *, msg_type="voice", left_text="", right_text="", metadata=N
         for label, value in [('左', left_text), ('右', right_text)]:
             if value and value.strip() not in ('单声道', '无', 'null'):
                 channels[label] = value
+    if speaker_sources is not None:
+        channels = speaker_sources
+        if not channels:
+            raise ValueError('会话没有可总结的文字或语音转写')
     if not channels:
         channels = {'说话方': text}
     if sum(map(len, channels.values())) + len(text) > 14000:

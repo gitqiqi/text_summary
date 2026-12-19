@@ -8,3 +8,4 @@ dist/
 
 .summary_db.lock
 analysis/
+.summary_sessions.lock
