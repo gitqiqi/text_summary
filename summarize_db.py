@@ -51,7 +51,7 @@ def main():
                 raise ValueError('总结字段缺失，首次写入请加 --init-schema')
             summary_filter = 'AND call_summary_json IS NULL' if 'call_summary_json' in columns else ''
             while completed < args.limit:
-                cur.execute(f'''SELECT id, all_channel_text FROM bi.call_to_text
+                cur.execute(f'''SELECT id, all_channel_text, msg_type, left_channel_text, right_channel_text FROM bi.call_to_text
                     WHERE msg_time >= %s AND nullif(trim(all_channel_text), '') IS NOT NULL
                       {summary_filter}
                       AND (%s::bigint IS NULL OR id > %s::bigint)
@@ -59,9 +59,9 @@ def main():
                 row = cur.fetchone()
                 if row is None:
                     break
-                record_id, text = row
+                record_id, text, msg_type, left_text, right_text = row
                 try:
-                    result = summarize(text)
+                    result = summarize(text, msg_type=msg_type, left_text=left_text, right_text=right_text)
                 except Exception:
                     print(f'总结失败 id={record_id}，任务停止，已写入结果保留。', file=sys.stderr)
                     raise

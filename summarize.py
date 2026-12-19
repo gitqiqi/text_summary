@@ -7,14 +7,24 @@ from pathlib import Path
 from client import chat
 
 
-def summarize(text):
+def summarize(text, *, msg_type="voice", left_text="", right_text=""):
     if not text.strip():
         raise ValueError('文本为空')
     if len(text) > 6000:
         raise ValueError('文本超过 6000 字，请按话题拆分后处理')
+    channels = {}
+    if msg_type == 'meeting_voice_call':
+        for label, value in [('左', left_text), ('右', right_text)]:
+            if value and value.strip() not in ('单声道', '无', 'null'):
+                channels[label] = value
+    if not channels:
+        channels = {'说话方': text}
+    if sum(map(len, channels.values())) + len(text) > 14000:
+        raise ValueError('声道与时间线总输入过长，请分段处理')
+    context = {'msg_type': msg_type, 'speaker_sources': channels, 'timeline': text}
     prompt = (Path(__file__).parent / 'prompts' / 'education_summary_v2.txt').read_text(encoding='utf-8')
-    result = json.loads(chat(prompt + '\n\n【本次转写原文】\n' + text, json_mode=True))
-    validate_result(result, text)
+    result = json.loads(chat(prompt + '\n\n【本次结构化输入】\n' + json.dumps(context, ensure_ascii=False), json_mode=True))
+    validate_result(result, text, channels=channels)
     return result
 
 
@@ -30,7 +40,7 @@ STATES = {'mentioned', 'inquired', 'requested', 'proposed', 'agreed', 'processin
           'completed', 'declined', 'cancelled', 'disputed', 'unknown'}
 
 
-def validate_result(result, source):
+def validate_result(result, source, *, channels=None):
     if not isinstance(result, dict) or not isinstance(result.get('summary'), str) or not result['summary'].strip():
         raise ValueError('缺少有效摘要')
     for key in ('scenarios', 'facts', 'action_items', 'quality_flags'):
@@ -50,7 +60,14 @@ def validate_result(result, source):
             for entry in evidence:
                 quote = entry.get('quote') if isinstance(entry, dict) else None
                 if not isinstance(quote, str) or not quote.strip() or quote not in source:
-                    raise ValueError('证据引文不在原文中，拒绝保存')
+                    if not channels or not any(isinstance(quote, str) and quote.strip() and quote in value for value in channels.values()):
+                        raise ValueError('证据引文不在原文中，拒绝保存')
+                if channels is not None:
+                    speaker = entry.get('speaker')
+                    if speaker not in channels:
+                        raise ValueError('模型编造或未明确证据声道，拒绝保存')
+                    if quote not in channels[speaker]:
+                        raise ValueError('引文不属于所标声道，拒绝保存')
 
 
 

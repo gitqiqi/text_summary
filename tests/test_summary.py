@@ -19,3 +19,15 @@ class SummaryTests(unittest.TestCase):
         result['scenarios'][0]['state']='成交'
         with self.assertRaises(ValueError):
             validate_result(result, '上午能上吗？')
+
+    def test_voice_cannot_invent_channel(self):
+        result=self.result('上午能上吗')
+        result['scenarios'][0]['evidence'][0]['speaker']='右'
+        with self.assertRaises(ValueError):
+            validate_result(result, '上午能上吗？', channels={'说话方':'上午能上吗？'})
+
+    def test_quote_must_belong_to_channel(self):
+        result=self.result('上午能上吗')
+        result['scenarios'][0]['evidence'][0]['speaker']='右'
+        with self.assertRaises(ValueError):
+            validate_result(result, '上午能上吗？可以。', channels={'左':'上午能上吗？','右':'可以。'})
