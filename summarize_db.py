@@ -74,7 +74,7 @@ def main():
                 cur.execute('''UPDATE bi.call_to_text
                     SET call_summary_json=%s, call_summary_model=%s, call_summary_time=now()
                     WHERE id=%s AND all_channel_text=%s AND call_summary_json IS NULL''',
-                    (json.dumps({'summary': result}, ensure_ascii=False), args.model, record_id, text))
+                    (json.dumps(result, ensure_ascii=False), args.model, record_id, text))
                 completed += 1
                 last_id = record_id
                 print(f'id={record_id} updated={cur.rowcount} completed={completed}', flush=True)

@@ -117,3 +117,11 @@ API 默认使用 18000 端口，可用 `LLM_BASE_URL`、`LLM_API_KEY` 指定。
 本机文件锁阻止同目录重复运行，不支持多服务器并发部署此批处理。
 账号需要 SELECT、UPDATE 权限；--init-schema 还需 ALTER 权限。
 未在目标数据库实测 DDL 和写入；此入口用于小批量试跑，尚未针对百万条全量调优。
+
+## 提示词 v2
+
+提示词文件：`prompts/education_summary_v2.txt`，抽样方法与限制见
+`docs/sampling_100k.md`。输出已改为包含场景、状态、事实、明确动作和证据的JSON。
+数据库试跑的 `call_summary_json` 保存整个对象，旧结果不会自动重算。
+证据引文不在原文或标签非法会停止保存。v2尚未在服务器模型验证，请先运行预览。
+新目标表设计见 `sql/001_summary_tables.sql`，目前未自动执行或接入。

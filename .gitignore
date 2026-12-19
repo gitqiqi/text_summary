@@ -7,3 +7,4 @@ logs/
 dist/
 
 .summary_db.lock
+analysis/

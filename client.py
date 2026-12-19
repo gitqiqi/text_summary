@@ -17,13 +17,16 @@ def request(path, payload=None):
         return json.load(response)
 
 
-def chat(text):
-    result = request('/chat/completions', {
+def chat(text, *, json_mode=False):
+    payload = {
         'model': os.getenv('LLM_MODEL', 'qwen3-8b'),
         'messages': [{'role': 'user', 'content': text}],
-        'max_tokens': 1024, 'temperature': 0.2,
+        'max_tokens': 4096, 'temperature': 0.2,
         'chat_template_kwargs': {'enable_thinking': False},
-    })
+    }
+    if json_mode:
+        payload['response_format'] = {'type': 'json_object'}
+    result = request('/chat/completions', payload)
     choice = result['choices'][0]
     if choice['finish_reason'] != 'stop':
         raise ValueError(f"响应未正常完成：{choice['finish_reason']}")
