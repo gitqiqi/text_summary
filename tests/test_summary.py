@@ -51,9 +51,11 @@ class SummaryTests(unittest.TestCase):
 
     def test_learning_category_must_match(self):
         result=self.result('上午能上吗')
-        result['learning_tags']=[{'category':'background','tag':'too_difficult'}]
-        with self.assertRaises(ValueError):
-            validate_result(result, '上午能上吗？')
+        result['learning_tags']=[{'category':'background','tag':'too_difficult', 'evidence':[{'quote':'上午能上吗'}]}]
+        validate_result(result, '上午能上吗？')
+        self.assertEqual(result['learning_tags'][0]['tag'], 'unknown')
+        self.assertEqual(result['learning_tags'][0]['raw_tag'], 'too_difficult')
+        self.assertIn('invalid_learning_label', result['quality_flags'])
 
     def test_missing_evidence_reports_field(self):
         result=self.result('上午能上吗')
@@ -75,3 +77,22 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(set(item['properties']['state']['enum']), STATES)
         self.assertIn('code', item['required'])
         self.assertIn('state', item['required'])
+
+    def test_invalid_need_and_service_labels_do_not_abort(self):
+        result = self.result('上午能上吗')
+        result['need_tags'] = [{'category': '课程咨询', 'evidence': [{'quote': '上午能上吗'}]}]
+        result['service_tags'] = [{'category': '自定义服务', 'state': '正在跟进', 'evidence': [{'quote': '上午能上吗'}]}]
+        validate_result(result, '上午能上吗？')
+        self.assertEqual(result['need_tags'][0]['category'], 'other')
+        self.assertEqual(result['need_tags'][0]['raw_category'], '课程咨询')
+        self.assertEqual(result['service_tags'][0]['category'], 'other')
+        self.assertEqual(result['service_tags'][0]['state'], 'unknown')
+        self.assertIn('invalid_need_label', result['quality_flags'])
+        self.assertIn('invalid_service_label', result['quality_flags'])
+
+    def test_need_and_service_schema_constrains_categories(self):
+        from summarize import OUTPUT_SCHEMA, NEEDS, SERVICES
+        for field, allowed in [('need_tags', NEEDS), ('service_tags', SERVICES)]:
+            item = OUTPUT_SCHEMA['properties'][field]['items']
+            self.assertEqual(set(item['properties']['category']['enum']), allowed)
+            self.assertIn('category', item['required'])

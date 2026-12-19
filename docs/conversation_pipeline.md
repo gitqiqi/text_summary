@@ -64,3 +64,8 @@ source_message_ids/source_message_times 为空数组，time_text=null；统计�
 分别降级为 other/unknown，原值保存在 raw_code/raw_state，
 quality_flags 加入 invalid_scenario_label，不因此中止会话保存。
 统计时可单独筛选该标记进行复核，不将无效状态推断为成交等业务状态。
+
+诉求、服务的无效类别降级为 other，服务无效状态降级为 unknown；
+学习类别/标签不匹配时二者标为 unknown。原值保存在 raw_category/raw_tag/raw_state，
+分别增加 invalid_need_label、invalid_service_label、invalid_learning_label 质量标记。
+这些回退不推断业务含义，统计时应将质量异常单独列出。

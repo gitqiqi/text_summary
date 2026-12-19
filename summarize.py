@@ -110,6 +110,27 @@ OUTPUT_SCHEMA['properties']['scenarios']['items'] = {
 }
 
 
+for _field, _categories in (('need_tags', NEEDS), ('service_tags', SERVICES)):
+    _properties = {**GROUNDED_ITEM_SCHEMA['properties'],
+                   'category': {'type': 'string', 'enum': sorted(_categories)}}
+    _required = ['category', 'evidence']
+    if _field == 'service_tags':
+        _properties['state'] = {'type': 'string', 'enum': sorted(STATES)}
+        _required.append('state')
+    OUTPUT_SCHEMA['properties'][_field]['items'] = {
+        **GROUNDED_ITEM_SCHEMA, 'properties': _properties, 'required': _required,
+    }
+
+
+def normalize_label(item, field, allowed, fallback, result, flag):
+    value = item.get(field)
+    if not isinstance(value, str) or value not in allowed:
+        item['raw_' + field] = value
+        item[field] = fallback
+        if flag not in result['quality_flags']:
+            result['quality_flags'].append(flag)
+
+
 def validate_result(result, source, *, channels=None):
     if not isinstance(result, dict) or not isinstance(result.get('summary'), str) or not result['summary'].strip():
         raise ValueError('缺少有效摘要')
@@ -129,18 +150,21 @@ def validate_result(result, source, *, channels=None):
             if not isinstance(item, dict):
                 raise ValueError('列表项必须是对象')
             if key == 'scenarios':
-                for field, allowed, fallback in (('code', SCENARIOS, 'other'), ('state', STATES, 'unknown')):
-                    if item.get(field) not in allowed:
-                        item['raw_' + field] = item.get(field)
-                        item[field] = fallback
-                        if 'invalid_scenario_label' not in result['quality_flags']:
-                            result['quality_flags'].append('invalid_scenario_label')
-            if key == 'learning_tags' and item.get('tag') not in LEARNING.get(item.get('category'), set()):
-                raise ValueError('学习标签与类别不匹配')
-            if key == 'need_tags' and item.get('category') not in NEEDS:
-                raise ValueError('无效诉求标签')
-            if key == 'service_tags' and (item.get('category') not in SERVICES or item.get('state') not in STATES):
-                raise ValueError('无效服务标签')
+                normalize_label(item, 'code', SCENARIOS, 'other', result, 'invalid_scenario_label')
+                normalize_label(item, 'state', STATES, 'unknown', result, 'invalid_scenario_label')
+            if key == 'learning_tags':
+                category, tag = item.get('category'), item.get('tag')
+                if (not isinstance(category, str) or not isinstance(tag, str)
+                        or tag not in LEARNING.get(category, set())):
+                    item['raw_category'], item['raw_tag'] = category, tag
+                    item['category'], item['tag'] = 'unknown', 'unknown'
+                    if 'invalid_learning_label' not in result['quality_flags']:
+                        result['quality_flags'].append('invalid_learning_label')
+            if key == 'need_tags':
+                normalize_label(item, 'category', NEEDS, 'other', result, 'invalid_need_label')
+            if key == 'service_tags':
+                normalize_label(item, 'category', SERVICES, 'other', result, 'invalid_service_label')
+                normalize_label(item, 'state', STATES, 'unknown', result, 'invalid_service_label')
             evidence = item.get('evidence')
             if key == 'purchase_intent' and item['level'] == 'unknown' and evidence == []:
                 continue
