@@ -98,6 +98,18 @@ STATES = {'mentioned', 'inquired', 'requested', 'proposed', 'agreed', 'processin
           'completed', 'declined', 'cancelled', 'disputed', 'unknown'}
 
 
+# 在生成阶段限制枚举，避免模型自由编写场景代码和状态。
+OUTPUT_SCHEMA['properties']['scenarios']['items'] = {
+    **GROUNDED_ITEM_SCHEMA,
+    'properties': {
+        **GROUNDED_ITEM_SCHEMA['properties'],
+        'code': {'type': 'string', 'enum': sorted(SCENARIOS)},
+        'state': {'type': 'string', 'enum': sorted(STATES)},
+    },
+    'required': ['code', 'state', 'evidence'],
+}
+
+
 def validate_result(result, source, *, channels=None):
     if not isinstance(result, dict) or not isinstance(result.get('summary'), str) or not result['summary'].strip():
         raise ValueError('缺少有效摘要')
@@ -116,8 +128,13 @@ def validate_result(result, source, *, channels=None):
         for index, item in enumerate([intent] if key == 'purchase_intent' else result[key]):
             if not isinstance(item, dict):
                 raise ValueError('列表项必须是对象')
-            if key == 'scenarios' and (item.get('code') not in SCENARIOS or item.get('state') not in STATES):
-                raise ValueError('无效场景或状态标签')
+            if key == 'scenarios':
+                for field, allowed, fallback in (('code', SCENARIOS, 'other'), ('state', STATES, 'unknown')):
+                    if item.get(field) not in allowed:
+                        item['raw_' + field] = item.get(field)
+                        item[field] = fallback
+                        if 'invalid_scenario_label' not in result['quality_flags']:
+                            result['quality_flags'].append('invalid_scenario_label')
             if key == 'learning_tags' and item.get('tag') not in LEARNING.get(item.get('category'), set()):
                 raise ValueError('学习标签与类别不匹配')
             if key == 'need_tags' and item.get('category') not in NEEDS:

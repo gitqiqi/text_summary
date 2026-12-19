@@ -18,11 +18,17 @@ class SummaryTests(unittest.TestCase):
         self.assertIn('unverified_evidence', result['quality_flags'])
         self.assertEqual(result['scenarios'][0]['evidence'][0]['verification_status'], 'unverified')
 
-    def test_unknown_label_rejected(self):
+    def test_unknown_label_preserved_and_normalized(self):
         result=self.result('上午能上吗')
         result['scenarios'][0]['state']='成交'
-        with self.assertRaises(ValueError):
-            validate_result(result, '上午能上吗？')
+        result['scenarios'][0]['code'] = '模型自定义场景'
+        validate_result(result, '上午能上吗？')
+        item = result['scenarios'][0]
+        self.assertEqual(item['code'], 'other')
+        self.assertEqual(item['state'], 'unknown')
+        self.assertEqual(item['raw_state'], '成交')
+        self.assertEqual(item['raw_code'], '模型自定义场景')
+        self.assertIn('invalid_scenario_label', result['quality_flags'])
 
     def test_voice_cannot_invent_channel(self):
         result=self.result('上午能上吗')
@@ -61,3 +67,11 @@ class SummaryTests(unittest.TestCase):
             item=OUTPUT_SCHEMA['properties'][field]['items']
             self.assertIn('evidence',item['required'])
             self.assertEqual(item['properties']['evidence']['minItems'],1)
+
+    def test_scenario_schema_limits_codes_and_states(self):
+        from summarize import OUTPUT_SCHEMA, SCENARIOS, STATES
+        item = OUTPUT_SCHEMA['properties']['scenarios']['items']
+        self.assertEqual(set(item['properties']['code']['enum']), SCENARIOS)
+        self.assertEqual(set(item['properties']['state']['enum']), STATES)
+        self.assertIn('code', item['required'])
+        self.assertIn('state', item['required'])

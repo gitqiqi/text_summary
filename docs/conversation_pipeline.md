@@ -59,3 +59,8 @@ session_id由会话键、首消息ID、分组间隔和规则版本生成。
 会话 quality_flags 加入 unverified_evidence。无法定位的证据 location_status=unverified，
 source_message_ids/source_message_times 为空数组，time_text=null；统计时可按此标记筛选。
 非空引文、合法说话方和标签结构校验仍保留。无需修改数据库表。
+
+场景 code/state 在生成时通过 JSON Schema 枚举约束。若接口仍返回无效值，
+分别降级为 other/unknown，原值保存在 raw_code/raw_state，
+quality_flags 加入 invalid_scenario_label，不因此中止会话保存。
+统计时可单独筛选该标记进行复核，不将无效状态推断为成交等业务状态。
