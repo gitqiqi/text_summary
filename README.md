@@ -43,13 +43,13 @@ echo $! > logs/server.pid
 tail -f logs/server.log
 ```
 
-默认服务只监听本机。停止时先用 `ps -p "$(cat logs/server.pid)" -o pid,args`
+默认服务只监听本机的 `18000` 端口。已有 `.env` 不会自动更新，升级后请将其中的 `PORT` 改为 `18000`。停止时先用 `ps -p "$(cat logs/server.pid)" -o pid,args`
 确认是本服务，再执行 `kill "$(cat logs/server.pid)"`。不要重复启动。
 长期运行建议由运维配置 systemd 或容器管理。
 
 ## 其他项目接入
 
-API 地址：`http://127.0.0.1:8000/v1`，模型名：`qwen3-8b`。
+API 地址：`http://127.0.0.1:18000/v1`，模型名：`qwen3-8b`。
 业务客户端可使用标准 HTTP 或 OpenAI SDK，无需安装 vLLM。
 同机多个项目共享这一个服务，推理任务会排队。
 
@@ -62,7 +62,7 @@ API 地址：`http://127.0.0.1:8000/v1`，模型名：`qwen3-8b`。
 
 ```bash
 export SUMMARY_BACKEND=vllm
-export SUMMARY_BASE_URL=http://127.0.0.1:8000/v1
+export SUMMARY_BASE_URL=http://127.0.0.1:18000/v1
 python3 summarize_call.py examples/call_transcript.txt --model qwen3-8b
 ```
 

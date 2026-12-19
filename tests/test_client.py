@@ -13,7 +13,7 @@ class ClientTests(unittest.TestCase):
         with patch('client.urlopen', return_value=io.BytesIO(json.dumps(response).encode())) as send:
             self.assertEqual(client.chat('测试'), '摘要')
         req = send.call_args.args[0]
-        self.assertEqual(req.full_url, 'http://127.0.0.1:8000/v1/chat/completions')
+        self.assertEqual(req.full_url, 'http://127.0.0.1:18000/v1/chat/completions')
         self.assertEqual(req.get_header('Authorization'), 'Bearer test-key')
         self.assertFalse(json.loads(req.data)['chat_template_kwargs']['enable_thinking'])
 

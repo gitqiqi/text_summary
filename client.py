@@ -6,7 +6,7 @@ from urllib.request import Request, urlopen
 
 
 def request(path, payload=None):
-    base = os.getenv('LLM_BASE_URL', 'http://127.0.0.1:8000/v1').rstrip('/')
+    base = os.getenv('LLM_BASE_URL', 'http://127.0.0.1:18000/v1').rstrip('/')
     headers = {'Content-Type': 'application/json'}
     key = os.getenv('LLM_API_KEY')
     if key:
