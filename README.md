@@ -89,50 +89,26 @@ python3 summarize.py examples/text.txt
 
 总结仅基于原文，提取主题、要点、结论和待办。当前入口最多 6000 字，超长文本明确报错。
 
-## 数据库试跑（单表）
+## 会话上下文总结
 
-先手动创建 `bi.call_text_summary`（融合运行元数据后的字段），不需要 `bi.call_text_summary_run`。
-批处理不再修改 bi.call_to_text，也不再支持 --init-schema。
+安装数据库客户端依赖，在 `.env` 补充 `DB_HOLOGRES_*` 连接信息：
 
 ```bash
 .venv/bin/python -m pip install -r requirements-client.txt
-.venv/bin/python summarize_db.py --start-date 2026-09-01 --limit 10
-# 先验证预览，再写新表
-.venv/bin/python summarize_db.py --start-date 2026-09-01 --limit 10 --write
+.venv/bin/python summarize_sessions.py \
+  --start 2026-09-01T00:00:00+08:00 \
+  --end 2026-09-01T01:00:00+08:00 \
+  --anchor-id 373790841 --limit 1
 ```
 
-.env保留模型配置，并追加原项目DB_HOLOGRES_*连接配置。
-模型实际版本/量化/服务实例等审计配置见.env.example，不知道则留空；
-可用 `.venv/bin/python -m pip show vllm` 确认已安装的引擎版本再填写。
-默认API为18000端口，LLM_BASE_URL/LLM_API_KEY可覆盖。
-总结与运行信息全部保存在call_text_summary，未知token是NULL。
-预览不写任何数据库表。写入模式先保存running，再更新同一行的结果和状态；
-请求失败保留已知usage与错误类型，不存可能包含敏感数据的异常全文。
-进程被强制终止可能留下running记录，需要人工核查，不代表服务没有消耗token。
-失败重跑覆盖同一来源和版本的上一尝试，不保留逐次历史；token仅表示最新尝试，不是累计消耗。
-按来源ID+summary_version跳过已成功记录；修改提示词/模型配置后使用新的
---summary-version，否则旧结果不会自动重算。
-本机文件锁不支持跨服务器互斥。目标库事务和写入仍需真实小批量验证。
-标签/证据暂保留在result_json，尚未展开到标签/证据明细表。
+默认只预览，不写库。确认后手动创建 `sql/003_conversation_tables.sql` 中两张表，
+同命令追加 `--write`，将会话总结和来源明细同一事务保存。
+会话分组、来源关联、时间边界和限制见 `docs/conversation_pipeline.md`。
+多维标签含义见 `docs/tag_dimensions.md`，抽样方法见 `docs/sampling_100k.md`。
+提示词为 `prompts/education_summary_v2.txt`（内容已扩展至多维会话模式）。
+`client.py` 与 `summarize.py` 是共用的请求和校验组件。
 
-## 提示词 v2
+## 验证范围
 
-提示词文件：`prompts/education_summary_v2.txt`，抽样方法与限制见
-`docs/sampling_100k.md`。输出已改为包含场景、状态、事实、明确动作和证据的JSON。
-数据库试跑的 `call_summary_json` 保存整个对象，旧结果不会自动重算。
-证据引文不在原文或标签非法会停止保存。v2尚未在服务器模型验证，请先运行预览。
-新目标表设计见 `sql/001_summary_tables.sql`，目前未自动执行或接入。
-
-## 多维标签 v3
-
-新版增加学习情况、诉求限制、明确购买意向及服务跟进标签。
-含义、统计口径和当前未实现项见 `docs/tag_dimensions.md`。
-模型输出仍通过原文证据和声道校验，建议先预览，不直接批量写库。
-
-## 会话上下文总结（推荐的新流程）
-
-短语音应结合原始会话文字及其他语音。新版使用 `summarize_sessions.py`，
-从 `book.we_chat_data` 还原消息，按ID关联语音转写，按会话和时间间隔汇总。
-完整说明与试跑命令见 `docs/conversation_pipeline.md`，
-两张新目标表DDL见 `sql/003_conversation_tables.sql`。
-旧 `summarize_db.py` 不代表会话总结，不要用于会话级业务统计。
+本地客户端、标签、证据与会话分组测试通过。目标服务器会话推理与数据库写入
+仍需小批量验证。长会话分块、晚到消息引发的历史分组合并/失效尚未实现。

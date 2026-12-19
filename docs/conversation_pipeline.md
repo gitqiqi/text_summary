@@ -1,7 +1,7 @@
 # 会话组汇总：新版入口与目标表
 
-业务单位由单条转写改为原始会话区间，旧call_text_summary保留，不删除、不迁移旧结果。
-新版入口 summarize_sessions.py；原 summarize_db.py 仅保留单消息/单通话试验用途。
+业务单位为原始会话区间，入口为 summarize_sessions.py。
+本次只清理仓库旧文件，不执行数据库删表或迁移。
 
 ## 来源与分组
 
