@@ -1,0 +1,90 @@
+# text_summary
+
+文本总结项目：通过本地 Qwen 模型生成摘要，使用 vLLM 提供底层推理服务。
+不读取业务数据库，不修改已有项目的 Python 环境。默认加载 Qwen3-8B-AWQ，
+模型别名为 `qwen3-8b`。
+
+## Linux GPU 服务器部署
+
+适用于当前 x86_64 / Python 3.12 / NVIDIA A10 服务器。先确认 `nvidia-smi` 正常。
+默认显存预算为整卡的 45%，上下文 16384 tokens，最多同时执行一个序列，
+关闭 CUDA Graph 以减少额外显存。共享显卡的空闲显存会变化，这些参数仍需实测。
+
+将本项目上传到 `/home/wenba/laiqiqi/text_summary` 后执行：
+
+```bash
+cd ~/laiqiqi/text_summary
+bash scripts/install.sh
+cp .env.example .env
+bash scripts/serve.sh
+```
+
+首次启动从魔搭下载模型，需要服务器能联网；缓存保存在项目 models/。
+保留终端观察日志，出现 Application startup complete 后，在另一个终端检查：
+
+```bash
+cd ~/laiqiqi/text_summary
+python3 client.py --check
+python3 client.py '用一句话总结：客户希望了解基础版，尚未决定购买。'
+```
+
+当前 requirements 声明兼容范围，尚未锁定服务器验证版本；安装脚本会保存
+实际版本到 requirements.installed.txt。依赖安装、模型下载或 GPU 初始化失败时，
+保留完整错误输出，不要修改 call_to_text/venv 中的 torch。
+
+## 后台运行与停止
+
+前台验证成功后按 Ctrl+C 停止，再启动后台进程：
+
+```bash
+mkdir -p logs
+nohup bash scripts/serve.sh > logs/server.log 2>&1 &
+echo $! > logs/server.pid
+tail -f logs/server.log
+```
+
+默认服务只监听本机。停止时先用 `ps -p "$(cat logs/server.pid)" -o pid,args`
+确认是本服务，再执行 `kill "$(cat logs/server.pid)"`。不要重复启动。
+长期运行建议由运维配置 systemd 或容器管理。
+
+## 其他项目接入
+
+API 地址：`http://127.0.0.1:8000/v1`，模型名：`qwen3-8b`。
+业务客户端可使用标准 HTTP 或 OpenAI SDK，无需安装 vLLM。
+同机多个项目共享这一个服务，推理任务会排队。
+
+独立客户端支持环境变量 `LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`。
+服务端 `.env` 不会被客户端自动读取；配置认证时客户端需显式设置密钥。
+跨服务器调用应由运维设置内网监听、防火墙和 API_KEY。
+文本总结逻辑位于本项目；通话转写和业务数据库写入仍由 call_to_text 负责。
+
+已修改的 call_to_text 总结入口可配置：
+
+```bash
+export SUMMARY_BACKEND=vllm
+export SUMMARY_BASE_URL=http://127.0.0.1:8000/v1
+python3 summarize_call.py examples/call_transcript.txt --model qwen3-8b
+```
+
+## 本地验证
+
+Mac 上无需安装 vLLM，可检查客户端和启动参数组装：
+
+```bash
+python3 -m unittest discover -s tests -v
+bash -n scripts/install.sh scripts/serve.sh
+```
+
+这些检查不代表 GPU 推理成功；目标服务器部署仍需上面的真实验证。
+
+参考：[Qwen 官方 vLLM 部署说明](https://qwen.readthedocs.io/en/stable/deployment/vllm.html)。
+
+## 文本总结
+
+服务启动后，可直接总结 UTF-8 文本文件：
+
+```bash
+python3 summarize.py examples/text.txt
+```
+
+总结仅基于原文，提取主题、要点、结论和待办。当前入口最多 6000 字，超长文本明确报错。
