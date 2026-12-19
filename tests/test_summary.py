@@ -46,3 +46,16 @@ class SummaryTests(unittest.TestCase):
         result['learning_tags']=[{'category':'background','tag':'too_difficult'}]
         with self.assertRaises(ValueError):
             validate_result(result, '上午能上吗？')
+
+    def test_missing_evidence_reports_field(self):
+        result=self.result('上午能上吗')
+        result['facts']=[{'kind':'need','statement':'测试'}]
+        with self.assertRaisesRegex(ValueError,r'facts\[0\]'):
+            validate_result(result,'上午能上吗？')
+
+    def test_schema_requires_evidence_for_each_label(self):
+        from summarize import OUTPUT_SCHEMA
+        for field in ('scenarios','facts','action_items','learning_tags','need_tags','service_tags'):
+            item=OUTPUT_SCHEMA['properties'][field]['items']
+            self.assertIn('evidence',item['required'])
+            self.assertEqual(item['properties']['evidence']['minItems'],1)

@@ -8,11 +8,26 @@ from pathlib import Path
 from client import chat
 
 
+EVIDENCE_SCHEMA = {
+    'type': 'object',
+    'properties': {'quote': {'type': 'string', 'minLength': 1},
+                   'speaker': {'type': 'string', 'minLength': 1},
+                   'time_text': {'type': ['string','null']}},
+    'required': ['quote','speaker','time_text'],
+    'additionalProperties': False,
+}
+GROUNDED_ITEM_SCHEMA = {
+    'type': 'object',
+    'properties': {'evidence': {'type': 'array', 'minItems': 1, 'items': EVIDENCE_SCHEMA}},
+    'required': ['evidence'],
+    'additionalProperties': True,
+}
+
 OUTPUT_SCHEMA = {
     'type': 'object',
     'properties': {
         'summary': {'type': 'string'},
-        **{key: {'type': 'array', 'items': {'type': 'object'}} for key in
+        **{key: {'type': 'array', 'items': GROUNDED_ITEM_SCHEMA} for key in
            ('scenarios', 'facts', 'action_items', 'learning_tags', 'need_tags', 'service_tags')},
         'quality_flags': {'type': 'array', 'items': {'type': 'string'}},
         'resolution': {'type': 'string', 'enum': ['resolved','partially_resolved','unresolved','unknown','not_applicable']},
@@ -21,7 +36,7 @@ OUTPUT_SCHEMA = {
             'level': {'type': 'string', 'enum': ['explicit_enroll','considering','explicit_decline','unknown']},
             'scope': {'type': 'string', 'enum': ['本机构','其他机构','不明']},
             'reason': {'type': ['string','null']},
-            'evidence': {'type': 'array', 'items': {'type': 'object'}},
+            'evidence': {'type': 'array', 'items': EVIDENCE_SCHEMA},
         }, 'required': ['level','scope','reason','evidence'], 'additionalProperties': False},
     },
     'required': ['summary','scenarios','facts','action_items','learning_tags','need_tags',
@@ -98,7 +113,7 @@ def validate_result(result, source, *, channels=None):
         raise ValueError('购买意向归属无效')
     for key in ('scenarios', 'facts', 'action_items', 'learning_tags', 'need_tags', 'service_tags', 'purchase_intent'):
 
-        for item in ([intent] if key == 'purchase_intent' else result[key]):
+        for index, item in enumerate([intent] if key == 'purchase_intent' else result[key]):
             if not isinstance(item, dict):
                 raise ValueError('列表项必须是对象')
             if key == 'scenarios' and (item.get('code') not in SCENARIOS or item.get('state') not in STATES):
@@ -113,7 +128,7 @@ def validate_result(result, source, *, channels=None):
             if key == 'purchase_intent' and item['level'] == 'unknown' and evidence == []:
                 continue
             if not isinstance(evidence, list) or not evidence:
-                raise ValueError('关键项目缺少原文依据')
+                raise ValueError(f'{key}[{index}] 缺少原文依据；没有依据的项目应省略')
             for entry in evidence:
                 quote = entry.get('quote') if isinstance(entry, dict) else None
                 if not isinstance(quote, str) or not quote.strip() or quote not in source:
