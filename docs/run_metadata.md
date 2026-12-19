@@ -28,3 +28,17 @@ finish_reason=length的请求不能被标为成功。所有重试都要计入吞
 
 当前状态：本次只补齐表设计，客户端尚未采集保存usage，批处理尚未写审计表，
 新表DDL未执行。后续实施需先写running，再在成功、截断、校验失败或异常时更新运行记录。
+
+## 主表融合调整
+
+日常分析直接查 `bi.call_text_summary`。主表现在也包含最终成功调用的
+batch_id、实际模型ID/版本/量化、服务引擎/版本、服务实例、提示词指纹、代码版本、
+参数、请求起止时间、请求ID、返回模型、结束原因，以及输入/输出/总/缓存token和原始usage。
+原有 model_name、prompt_version、duration_ms、successful_run_id 保留，不重复新增。
+
+新建库用001；已经建好的主表执行 `sql/002_merge_run_metadata_into_summary.sql`。
+不能靠重跑CREATE TABLE IF NOT EXISTS更新已有表。迁移不删表、不覆盖历史数据。
+run表继续保存全部尝试，主表只保留成功那次的同一份元数据。
+不要把主表token和run表token相加，否则重复计数；重试累计成本仅从run表汇总。
+分块流程未实现，此次不添加会被误解为准确累计用量的字段。
+迁移SQL尚未执行；客户端元数据采集和两表写入仍待接入。
