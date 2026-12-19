@@ -58,7 +58,11 @@ insufficient_context 上下文不足：对象不明、只有附和或无法恢�
  "action_items":[{"action":"明确动作","actor":null,"due_text":null,"nature":"requested/agreed/committed/conditional","condition":null,"evidence":[{"quote":"原文短句","speaker":"原始说话方","time_text":null}]}],
  "resolution":"resolved/partially_resolved/unresolved/unknown/not_applicable",
  "quality_flags":["仅选适用项：insufficient_context/asr_uncertain/role_uncertain/conflicting_statements"],
- "other_scene_description":null
+ "other_scene_description":null,
+ "learning_tags":[],
+ "need_tags":[],
+ "service_tags":[],
+ "purchase_intent":{"level":"unknown","scope":"不明","reason":null,"evidence":[]}
 }
 没有内容的数组返回[]，不填模板示例，不要求每种事实都出现。摘要不重复堆砌要点，证据优先于场景数量。
 

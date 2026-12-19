@@ -43,3 +43,10 @@ class ClientTests(unittest.TestCase):
                 client.chat('测试',metadata=meta)
         self.assertIn('duration_ms',meta)
         self.assertNotIn('total_tokens',meta)
+
+    def test_schema_sent_to_server(self):
+        response={'choices':[{'finish_reason':'stop','message':{'content':'{}'}}]}
+        schema={'type':'object','required':['learning_tags']}
+        with patch('client.request',return_value=response) as send:
+            client.chat('测试',schema=schema)
+        self.assertEqual(send.call_args.args[1]['response_format']['json_schema']['schema'],schema)

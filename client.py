@@ -19,14 +19,17 @@ def request(path, payload=None):
         return json.load(response)
 
 
-def chat(text, *, json_mode=False, metadata=None):
+def chat(text, *, json_mode=False, metadata=None, schema=None):
     payload = {
         'model': os.getenv('LLM_MODEL', 'qwen3-8b'),
         'messages': [{'role': 'user', 'content': text}],
         'max_tokens': 4096, 'temperature': 0.2,
         'chat_template_kwargs': {'enable_thinking': False},
     }
-    if json_mode:
+    if schema is not None:
+        payload['response_format'] = {'type': 'json_schema', 'json_schema': {
+            'name': 'education_summary', 'schema': schema}}
+    elif json_mode:
         payload['response_format'] = {'type': 'json_object'}
     meta = metadata if metadata is not None else {}
     meta['started_at'] = datetime.now(timezone.utc).replace(tzinfo=None)

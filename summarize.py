@@ -8,6 +8,27 @@ from pathlib import Path
 from client import chat
 
 
+OUTPUT_SCHEMA = {
+    'type': 'object',
+    'properties': {
+        'summary': {'type': 'string'},
+        **{key: {'type': 'array', 'items': {'type': 'object'}} for key in
+           ('scenarios', 'facts', 'action_items', 'learning_tags', 'need_tags', 'service_tags')},
+        'quality_flags': {'type': 'array', 'items': {'type': 'string'}},
+        'resolution': {'type': 'string', 'enum': ['resolved','partially_resolved','unresolved','unknown','not_applicable']},
+        'other_scene_description': {'type': ['string','null']},
+        'purchase_intent': {'type': 'object', 'properties': {
+            'level': {'type': 'string', 'enum': ['explicit_enroll','considering','explicit_decline','unknown']},
+            'scope': {'type': 'string', 'enum': ['本机构','其他机构','不明']},
+            'reason': {'type': ['string','null']},
+            'evidence': {'type': 'array', 'items': {'type': 'object'}},
+        }, 'required': ['level','scope','reason','evidence'], 'additionalProperties': False},
+    },
+    'required': ['summary','scenarios','facts','action_items','learning_tags','need_tags',
+                 'service_tags','quality_flags','resolution','other_scene_description','purchase_intent'],
+    'additionalProperties': False,
+}
+
 def summarize(text, *, msg_type="voice", left_text="", right_text="", metadata=None):
     if not text.strip():
         raise ValueError('文本为空')
@@ -26,7 +47,7 @@ def summarize(text, *, msg_type="voice", left_text="", right_text="", metadata=N
     prompt = (Path(__file__).parent / 'prompts' / 'education_summary_v2.txt').read_text(encoding='utf-8')
     if metadata is not None:
         metadata['prompt_hash'] = hashlib.sha256(prompt.encode()).hexdigest()
-    result = json.loads(chat(prompt + '\n\n【本次结构化输入】\n' + json.dumps(context, ensure_ascii=False), json_mode=True, metadata=metadata))
+    result = json.loads(chat(prompt + '\n\n【本次结构化输入】\n' + json.dumps(context, ensure_ascii=False), json_mode=True, metadata=metadata, schema=OUTPUT_SCHEMA))
     validate_result(result, text, channels=channels)
     return result
 
