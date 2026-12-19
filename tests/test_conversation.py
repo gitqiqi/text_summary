@@ -39,3 +39,27 @@ class SessionTests(unittest.TestCase):
         d=build_context(key,messages,30)
         self.assertEqual(c['session_id'],d['session_id'])
         self.assertNotEqual(c['input_hash'],d['input_hash'])
+
+    def test_evidence_location_uses_sender_and_source_message(self):
+        from conversation import locate_evidence
+        a=self.row(1);b=self.row(2);b.update(from_id='b',receive_id='a')
+        key,messages=split_sessions([a,b])[0]
+        context=build_context(key,messages,30)
+        result={k:[] for k in ('scenarios','facts','action_items','learning_tags','need_tags','service_tags')}
+        result['purchase_intent']={'evidence':[]}
+        result['facts']=[{'evidence':[{'quote':'上午','speaker':'发送者1','time_text':None}]}]
+        locate_evidence(result,context['messages'])
+        evidence=result['facts'][0]['evidence'][0]
+        self.assertEqual(evidence['source_message_ids'],[1])
+        self.assertEqual(evidence['location_status'],'unique')
+        self.assertIsNotNone(evidence['time_text'])
+
+    def test_repeated_quote_is_not_falsely_unique(self):
+        from conversation import locate_evidence
+        key,messages=split_sessions([self.row(1),self.row(2)])[0]
+        context=build_context(key,messages,30)
+        result={k:[] for k in ('scenarios','facts','action_items','learning_tags','need_tags','service_tags')}
+        result['purchase_intent']={'evidence':[]}
+        result['facts']=[{'evidence':[{'quote':'上午','speaker':'发送者1'}]}]
+        locate_evidence(result,context['messages'])
+        self.assertEqual(result['facts'][0]['evidence'][0]['location_status'],'ambiguous')

@@ -12,7 +12,7 @@ import psycopg2
 from psycopg2 import sql
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
-from conversation import split_sessions, build_context
+from conversation import split_sessions, build_context, locate_evidence
 from summarize import summarize
 
 
@@ -42,7 +42,7 @@ def main():
     p.add_argument('--limit',type=int,default=10)
     p.add_argument('--anchor-id',type=int,help='只处理该消息所属私聊/群聊，首次验证推荐使用')
     p.add_argument('--write',action='store_true')
-    p.add_argument('--summary-version',default='session-v1-education-v3')
+    p.add_argument('--summary-version',default='session-v2-education-v3-grounded')
     a=p.parse_args()
     if a.end<=a.start or min(a.gap_minutes,a.padding_hours,a.max_messages,a.limit)<=0:
         p.error('时间区间和数量参数必须有效')
@@ -110,6 +110,7 @@ def main():
                 meta={}
                 try:
                     result=summarize(context['timeline'],msg_type='conversation',speaker_sources=context['channels'],metadata=meta)
+                    locate_evidence(result, context['messages'])
                     if context['missing_count']:
                         result['quality_flags']=list(dict.fromkeys(result['quality_flags']+['unparsed_messages']))
                 except Exception as exc:
@@ -120,7 +121,7 @@ def main():
                         status='success',error_code=None,run_id=str(uuid.uuid4()),batch_id=batch,
                         model_name=os.getenv('LLM_MODEL','qwen3-8b'),model_id=os.getenv('LLM_MODEL_ID'),
                         model_revision=os.getenv('LLM_MODEL_REVISION'),quantization=os.getenv('LLM_QUANTIZATION'),
-                        serving_engine_version=os.getenv('LLM_ENGINE_VERSION'),prompt_version='education-v3-session1')
+                        serving_engine_version=os.getenv('LLM_ENGINE_VERSION'),prompt_version='education-v3-session2')
                     conn.autocommit=False
                     try:
                         upsert(cur,'chat_session_summary',values,('session_id','summary_version'))

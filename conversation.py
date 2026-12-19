@@ -78,3 +78,22 @@ def build_context(key, messages, gap_minutes):
     return dict(session_id=session_id,conversation_key=key,input_hash=digest,
                 timeline='\n'.join(timeline),channels={k:'\n'.join(v) for k,v in channels.items()},
                 messages=details,missing_count=sum(d['text_status'] not in ('text','transcript') for d in details))
+
+
+def locate_evidence(result, messages):
+    """逐条匹配原文，确定证据来源；同说话方重复引文保留所有候选，不猜唯一定位。"""
+    for domain in ('scenarios','facts','action_items','learning_tags','need_tags','service_tags','purchase_intent'):
+        items = [result['purchase_intent']] if domain == 'purchase_intent' else result[domain]
+        for item in items:
+            for evidence in item.get('evidence', []):
+                matches = [m for m in messages if m['speaker_label'] == evidence['speaker']
+                           and m['text_status'] in ('text','transcript')
+                           and evidence['quote'] in m['text']]
+                if not matches:
+                    raise ValueError('证据无法关联到来源消息')
+                evidence['source_message_ids'] = [m['source_message_id'] for m in matches]
+                evidence['source_message_times'] = [m['msg_time'] for m in matches]
+                evidence['location_status'] = 'unique' if len(matches) == 1 else 'ambiguous'
+                # 消息级定位由原文程序匹配生成；不使用模型猜测的时间。
+                evidence['time_text'] = matches[0]['msg_time'] if len(matches) == 1 else None
+    return result
