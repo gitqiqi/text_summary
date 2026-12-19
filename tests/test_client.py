@@ -48,5 +48,20 @@ class ClientTests(unittest.TestCase):
         response={'choices':[{'finish_reason':'stop','message':{'content':'{}'}}]}
         schema={'type':'object','required':['learning_tags']}
         with patch('client.request',return_value=response) as send:
-            client.chat('测试',schema=schema)
+            meta = {}
+            client.chat('测试',schema=schema,metadata=meta)
         self.assertEqual(send.call_args.args[1]['response_format']['json_schema']['schema'],schema)
+
+    def test_recorded_parameters_omit_schema_and_message(self):
+        response = {'choices': [{'finish_reason': 'stop', 'message': {'content': '{}'}}]}
+        schema = {'type': 'object', 'properties': {'private_field': {'type': 'string'}}}
+        meta = {}
+        with patch('client.request', return_value=response) as send:
+            client.chat('不应存入运行参数的原文', schema=schema, metadata=meta)
+        self.assertEqual(send.call_args.args[1]['response_format']['json_schema']['schema'], schema)
+        params = json.loads(meta['request_params_json'])
+        self.assertEqual(params['response_format'], {'type': 'json_schema'})
+        self.assertEqual(params['max_tokens'], 4096)
+        self.assertEqual(params['temperature'], 0.2)
+        self.assertNotIn('messages', params)
+        self.assertNotIn('private_field', meta['request_params_json'])

@@ -33,7 +33,11 @@ def chat(text, *, json_mode=False, metadata=None, schema=None):
         payload['response_format'] = {'type': 'json_object'}
     meta = metadata if metadata is not None else {}
     meta['started_at'] = datetime.now(timezone.utc).replace(tzinfo=None)
-    meta['request_params_json'] = json.dumps({k:v for k,v in payload.items() if k != 'messages'})
+    # 完整 schema 仅发送给推理服务，不在每条运行记录中重复保存。
+    params = {k: v for k, v in payload.items() if k not in ('messages', 'response_format')}
+    if 'response_format' in payload:
+        params['response_format'] = {'type': payload['response_format']['type']}
+    meta['request_params_json'] = json.dumps(params, ensure_ascii=False)
     started = time.monotonic()
     try:
         result = request('/chat/completions', payload)

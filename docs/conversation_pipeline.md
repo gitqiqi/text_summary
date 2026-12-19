@@ -69,3 +69,8 @@ quality_flags 加入 invalid_scenario_label，不因此中止会话保存。
 学习类别/标签不匹配时二者标为 unknown。原值保存在 raw_category/raw_tag/raw_state，
 分别增加 invalid_need_label、invalid_service_label、invalid_learning_label 质量标记。
 这些回退不推断业务含义，统计时应将质量异常单独列出。
+
+运行信息精简：request_params_json 只保存模型、温度、输出长度、思考开关及输出格式类型，
+不重复保存完整 JSON Schema。终端 usage 不打印 request_params_json 和 usage_json，
+保留模型、请求 ID、提示词哈希、起止时间、耗时及各项 token 数。
+数据库现有字段无需变更，历史记录不会自动清理。

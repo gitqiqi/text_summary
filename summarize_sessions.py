@@ -139,7 +139,7 @@ def main():
                     finally:
                         conn.autocommit=True
                 print(json.dumps(dict(session_id=context['session_id'],message_count=len(messages),missing_count=context['missing_count'],
-                    source_ids=[m['id'] for m in messages],summary=result,usage=meta,written=a.write),ensure_ascii=False,default=str),flush=True)
+                    source_ids=[m['id'] for m in messages],summary=result,usage={k:v for k,v in meta.items() if k not in ('request_params_json','usage_json')},written=a.write),ensure_ascii=False,default=str),flush=True)
                 processed+=1
                 if processed>=a.limit:break
             print(json.dumps(dict(processed=processed,boundary_skipped=boundary_skipped,scanned_messages=len(rows))))
