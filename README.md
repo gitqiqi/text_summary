@@ -122,3 +122,9 @@ python3 summarize.py examples/text.txt
 新增健康限制和暂缓决定场景，生成时约束学习类别与标签配对。
 更新后建议先运行 `.venv/bin/python scripts/evaluate_boundaries.py` 检查已知误判，
 再预览真实会话。此检查不写数据库，也不代表整体准确率。说明见 docs/tag_dimensions.md。
+
+
+会话总结现采用两阶段：先提取原话事实与明确动作，再按已提取内容分类。
+未提取到就留空，不补“最接近”的标签；事实与待办由第一阶段填入，分类阶段不能新增。
+默认版本为 session-v6-education-two-stage，无需改表或重启vLLM；一般每组调用两次模型，
+用量合计保存，准确性仍需服务器样本验证。单文本/通话入口暂保持原流程。

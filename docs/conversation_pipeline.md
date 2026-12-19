@@ -103,3 +103,27 @@ anchor-id 也使用锚点消息的 chat_md5 查询。相同 chat_md5 内按 gap-
 原始账号ID仍由chat_session_message.sender_id保留。角色未知时增加role_uncertain。
 角色映射参与input_hash；新增summary_version避免混用旧输出。无需改表。
 本地角色分配与输入传递测试通过，生产抽查5条消息确认user_id可匹配；尚未在服务器模型验证身份约束效果。
+
+
+## 两阶段会话总结（session-v6-education-two-stage）
+
+1. extraction.py 使用 prompts/extract_facts_v1.txt 提取原文片段、说话方、陈述类型及明确动作。
+   没有提取到就返回空数组；不按关键词补标签，不把建议或咨询自动变成待办。
+2. 第二步仅接收已提取片段与数据库身份，不重新读取全部原始聊天；选择有依据的业务标签。
+   没有适用标签时返回[]，不强制覆盖类别或凑满数量。
+3. 分类阶段 facts/action_items 的 Schema maxItems=0；程序用提取阶段的结果填入这两个字段。
+   facts.statement保留“说话方：原文”，不在分类时改写政策条件。最终摘要仍由模型生成，需人工抽检其忠实性。
+4. 第一阶段没有事实和动作时，直接返回空标签/空待办，不调用分类；quality_flags记录extraction_empty。
+5. 动作期限须逐字出现在该动作的证据里；否则due_text清空并标unverified_deadline。
+   这是原文一致性检查，不能单凭字面匹配证明该时间就是期限，仍依赖第一阶段识别。
+
+原有引文不匹配标unverified的行为保持：不因逐字匹配失败阻断整组。
+第一阶段也可能误提取或遗漏，不会因为分了两步就保证语义正确；模型没有提取的事实不会在分类阶段自动补全。
+最多提取12个观察项、3个明确动作；补充事实输出前4项，超出时标output_scope_limited。
+
+会话一般调用模型两次，可能增加延迟及token。usage中token为两步之和；任一步用量缺失则合计记null，
+不当成0。duration_ms为整条流水线耗时，usage_json记录两阶段各自请求ID、用量和时间，
+request_params_json只记录两步的简短配置，不保存完整Schema。顶层api_request_id为最后一步请求ID。
+失败不保存部分结果；原有上下文长度和输出截断保护继续保留。
+默认summary_version=session-v6-education-two-stage、prompt_version=education-v6-two-stage；无需改表。
+对照检查脚本也会走两阶段，本地测试为程序行为验证，服务器真实模型效果尚待验证。

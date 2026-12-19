@@ -111,7 +111,8 @@ class SummaryTests(unittest.TestCase):
         result = self.result('上午能上吗')
         result['scenarios'][0]['evidence'][0]['speaker'] = '客户1'
         roles = {'客户1': '客户', '员工1': '员工'}
-        with patch('summarize.chat', return_value=json.dumps(result)) as call:
+        extracted = {'observations': [{'kind': 'need', 'speaker': '客户1', 'quote': '上午能上吗'}], 'actions': []}
+        with patch('extraction.chat', return_value=json.dumps(extracted)), patch('summarize.chat', return_value=json.dumps(result)) as call:
             summarize('上午能上吗', msg_type='conversation',
                       speaker_sources={'客户1': '上午能上吗'}, speaker_roles=roles)
         context = json.loads(call.call_args.args[0].split('【本次结构化输入】\n', 1)[1])

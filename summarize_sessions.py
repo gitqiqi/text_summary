@@ -42,7 +42,7 @@ def main():
     p.add_argument('--limit',type=int,default=10)
     p.add_argument('--anchor-id',type=int,help='只处理该消息所属私聊/群聊，首次验证推荐使用')
     p.add_argument('--write',action='store_true')
-    p.add_argument('--summary-version',default='session-v5-education-db-roles')
+    p.add_argument('--summary-version',default='session-v6-education-two-stage')
     a=p.parse_args()
     if a.end<=a.start or min(a.gap_minutes,a.padding_hours,a.max_messages,a.limit)<=0:
         p.error('时间区间和数量参数必须有效')
@@ -144,7 +144,7 @@ def main():
                         status='success',error_code=None,run_id=str(uuid.uuid4()),batch_id=batch,
                         model_name=os.getenv('LLM_MODEL','qwen3-8b'),model_id=os.getenv('LLM_MODEL_ID'),
                         model_revision=os.getenv('LLM_MODEL_REVISION'),quantization=os.getenv('LLM_QUANTIZATION'),
-                        serving_engine_version=os.getenv('LLM_ENGINE_VERSION'),prompt_version='education-v5-db-roles')
+                        serving_engine_version=os.getenv('LLM_ENGINE_VERSION'),prompt_version='education-v6-two-stage')
                     conn.autocommit=False
                     try:
                         upsert(cur,'chat_session_summary',values,('session_id','summary_version'))
