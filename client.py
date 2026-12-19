@@ -20,10 +20,13 @@ def request(path, payload=None):
 
 
 def chat(text, *, json_mode=False, metadata=None, schema=None):
+    max_tokens = int(os.getenv('LLM_MAX_TOKENS', '6144'))
+    if max_tokens <= 0:
+        raise ValueError('LLM_MAX_TOKENS 必须为正整数')
     payload = {
         'model': os.getenv('LLM_MODEL', 'qwen3-8b'),
         'messages': [{'role': 'user', 'content': text}],
-        'max_tokens': 4096, 'temperature': 0.2,
+        'max_tokens': max_tokens, 'temperature': 0.2,
         'chat_template_kwargs': {'enable_thinking': False},
     }
     if schema is not None:
@@ -54,6 +57,10 @@ def chat(text, *, json_mode=False, metadata=None, schema=None):
     choice = result['choices'][0]
     meta['finish_reason'] = choice['finish_reason']
     if choice['finish_reason'] != 'stop':
+        if choice['finish_reason'] == 'length':
+            raise ValueError(f'输出达到长度上限，JSON 可能不完整，未保存；'
+                             f'本次 max_tokens={max_tokens}，completion_tokens={meta["completion_tokens"]}。'
+                             '可提高 LLM_MAX_TOKENS（须与输入合计不超过模型上下文上限），或缩小会话范围')
         raise ValueError(f"响应未正常完成：{choice['finish_reason']}")
     return choice['message']['content']
 

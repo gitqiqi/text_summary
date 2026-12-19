@@ -61,7 +61,21 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(send.call_args.args[1]['response_format']['json_schema']['schema'], schema)
         params = json.loads(meta['request_params_json'])
         self.assertEqual(params['response_format'], {'type': 'json_schema'})
-        self.assertEqual(params['max_tokens'], 4096)
+        self.assertEqual(params['max_tokens'], 6144)
         self.assertEqual(params['temperature'], 0.2)
         self.assertNotIn('messages', params)
         self.assertNotIn('private_field', meta['request_params_json'])
+
+    @patch.dict('os.environ', {'LLM_MAX_TOKENS': '8192'})
+    def test_configurable_output_budget(self):
+        response = {'choices': [{'finish_reason': 'stop', 'message': {'content': '{}'}}]}
+        with patch('client.request', return_value=response) as send:
+            client.chat('测试')
+        self.assertEqual(send.call_args.args[1]['max_tokens'], 8192)
+
+    @patch.dict('os.environ', {'LLM_MAX_TOKENS': '6144'})
+    def test_length_error_explains_budget(self):
+        response = {'choices': [{'finish_reason': 'length', 'message': {'content': '{'}}]}
+        with patch('client.request', return_value=response):
+            with self.assertRaisesRegex(ValueError, 'max_tokens=6144'):
+                client.chat('测试')
