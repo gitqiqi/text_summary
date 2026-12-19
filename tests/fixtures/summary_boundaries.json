@@ -1,0 +1,35 @@
+[
+  {
+    "name": "health_is_not_learning_difficulty",
+    "channels": {"家长": "眼睛还没好全，还在滴眼药水，再观察几天。", "员工": "正式开课是9月12号上午10点到12点。如果不行可以给您退，不会多扣课时。离开课还有将近两周，再看看情况。"},
+    "timeline": "家长：眼睛还没好全，还在滴眼药水，再观察几天。\n员工：正式开课是9月12号上午10点到12点。如果不行可以给您退，不会多扣课时。离开课还有将近两周，再看看情况。",
+    "checks": [
+      {"field": "scenarios", "has": {"code": "health_constraint"}},
+      {"field": "scenarios", "has": {"code": "cancellation_refund", "state": "mentioned"}},
+      {"field": "scenarios", "lacks": {"code": "assessment_placement"}},
+      {"field": "need_tags", "has": {"category": "health_schedule"}},
+      {"field": "need_tags", "lacks": {"category": "course_format"}},
+      {"field": "learning_tags", "empty": true},
+      {"field": "service_tags", "empty": true},
+      {"field": "action_items", "empty": true},
+      {"field": "facts", "has": {"kind": "policy"}},
+      {"field": "purchase_intent.level", "equals": "unknown"}
+    ]
+  },
+  {
+    "name": "placement_questions_and_tomorrow_test",
+    "channels": {"家长": "刚上初一，数学北师大版。按版本和成绩分班吗？直播课一个班多少人？明天先测试吧。", "员工": "分版本、分成绩，100到200人。可以，明天先完成分班测试。"},
+    "timeline": "家长：刚上初一，数学北师大版。按版本和成绩分班吗？直播课一个班多少人？\n员工：分版本、分成绩，100到200人。\n家长：明天先测试吧。\n员工：可以，明天先完成分班测试。",
+    "checks": [
+      {"field": "learning_tags", "has": {"category": "background", "tag": "grade"}},
+      {"field": "learning_tags", "has": {"category": "background", "tag": "curriculum_version"}},
+      {"field": "learning_tags", "lacks": {"tag": "prior_experience"}},
+      {"field": "need_tags", "has": {"category": "class_level"}},
+      {"field": "need_tags", "has": {"category": "course_format"}},
+      {"field": "need_tags", "lacks": {"category": "schedule_conflict"}},
+      {"field": "action_items", "has": {"due_text": "明天", "nature": "agreed"}},
+      {"field": "action_items", "count": 1},
+      {"field": "service_tags", "lacks": {"category": "schedule_followup"}}
+    ]
+  }
+]

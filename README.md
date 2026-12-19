@@ -116,3 +116,9 @@ python3 summarize.py examples/text.txt
 输出额度默认 6144 tokens，可通过 `.env` 中 `LLM_MAX_TOKENS=6144` 调整。
 若报输出截断，程序不保存不完整结果；可增加额度，但输入与输出合计不得超过
 服务端 max_model_len（当前配置 16384）。修改客户端额度不需要重启 vLLM。
+
+
+标签/提示词边界版 v4：先区分背景、询问、政策、建议和明确动作，再抽取业务标签；
+新增健康限制和暂缓决定场景，生成时约束学习类别与标签配对。
+更新后建议先运行 `.venv/bin/python scripts/evaluate_boundaries.py` 检查已知误判，
+再预览真实会话。此检查不写数据库，也不代表整体准确率。说明见 docs/tag_dimensions.md。

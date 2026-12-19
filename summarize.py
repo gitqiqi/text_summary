@@ -92,7 +92,8 @@ SCENARIOS = {
     'homework_tutoring', 'learning_feedback', 'materials', 'logistics_address',
     'account_technical', 'service_handoff', 'pricing_promotion', 'enrollment_payment',
     'renewal_storage', 'cancellation_refund', 'invoice', 'service_complaint',
-    'contact_followup', 'competitor_comparison', 'other', 'insufficient_context',
+    'contact_followup', 'competitor_comparison', 'health_constraint', 'decision_followup',
+    'other', 'insufficient_context',
 }
 STATES = {'mentioned', 'inquired', 'requested', 'proposed', 'agreed', 'processing',
           'completed', 'declined', 'cancelled', 'disputed', 'unknown'}
@@ -120,6 +121,32 @@ for _field, _categories in (('need_tags', NEEDS), ('service_tags', SERVICES)):
     OUTPUT_SCHEMA['properties'][_field]['items'] = {
         **GROUNDED_ITEM_SCHEMA, 'properties': _properties, 'required': _required,
     }
+
+
+# 在生成时直接约束事实类型、动作性质和学情配对，减少自由标签造成的混淆。
+FACT_KINDS = {'background', 'need', 'constraint', 'response', 'policy', 'suggestion',
+              'outcome', 'open_question'}
+ACTION_NATURES = {'requested', 'agreed', 'committed', 'conditional'}
+for _field, _property, _values in (('facts', 'kind', FACT_KINDS),
+                                  ('action_items', 'nature', ACTION_NATURES)):
+    OUTPUT_SCHEMA['properties'][_field]['items'] = {
+        **GROUNDED_ITEM_SCHEMA,
+        'properties': {**GROUNDED_ITEM_SCHEMA['properties'],
+                       _property: {'type': 'string', 'enum': sorted(_values)}},
+        'required': [_property, 'evidence'],
+    }
+OUTPUT_SCHEMA['properties']['learning_tags']['items'] = {
+    **GROUNDED_ITEM_SCHEMA,
+    'properties': {**GROUNDED_ITEM_SCHEMA['properties'],
+                   'category': {'type': 'string', 'enum': sorted(LEARNING)},
+                   'tag': {'type': 'string', 'enum': sorted(set().union(*LEARNING.values()))}},
+    'required': ['category', 'tag', 'value', 'evidence'],
+    'anyOf': [
+        {'properties': {'category': {'const': category},
+                        'tag': {'enum': sorted(tags)}}}
+        for category, tags in LEARNING.items()
+    ],
+}
 
 
 # 生成阶段限制条目数量，避免先生成大量重复内容再在客户端裁剪。
