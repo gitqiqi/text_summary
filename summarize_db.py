@@ -91,7 +91,9 @@ def main():
                         changes = dict(meta,status='failed',error_code=type(exc).__name__)
                         changes.setdefault('finished_at',now())
                         update_summary(cur,record_id,a.summary_version,changes)
-                    raise RuntimeError(f'id={record_id} 失败：{type(exc).__name__}') from None
+                    # 本地ValueError包含校验原因；网络/数据库异常不输出潜在敏感响应。
+                    detail = str(exc) if isinstance(exc, ValueError) else '请检查模型接口连接和服务日志'
+                    raise RuntimeError(f'id={record_id} 失败：{type(exc).__name__}: {detail}') from None
                 if not a.write:
                     print(json.dumps(dict(id=record_id,summary=result,usage=meta),ensure_ascii=False,default=str),flush=True)
                 else:
