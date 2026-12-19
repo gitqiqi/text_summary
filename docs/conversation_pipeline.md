@@ -127,3 +127,8 @@ request_params_json只记录两步的简短配置，不保存完整Schema。顶�
 失败不保存部分结果；原有上下文长度和输出截断保护继续保留。
 默认summary_version=session-v6-education-two-stage、prompt_version=education-v6-two-stage；无需改表。
 对照检查脚本也会走两阶段，本地测试为程序行为验证，服务器真实模型效果尚待验证。
+
+缺失依据的处理：模型返回的项目若没有evidence数组或没有非空quote，程序省略该项，
+保留其他有效结果并标记omitted_ungrounded_items，不中断会话，也不补造证据。
+非未知购买意向若无依据则回到unknown。已有非空引文但未逐字匹配仍按unverified处理。
+这只是检查有没有引文，不代表已验证引文支持语义；说话方校验与残缺JSON保护仍保留。

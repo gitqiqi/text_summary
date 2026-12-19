@@ -43,11 +43,12 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(result['scenarios'][0]['evidence'][0]['verification_status'], 'unverified')
 
 
-    def test_intent_requires_evidence(self):
+    def test_unsubstantiated_intent_becomes_unknown(self):
         result=self.result('上午能上吗')
         result['purchase_intent']['level']='explicit_enroll'
-        with self.assertRaises(ValueError):
-            validate_result(result, '上午能上吗？')
+        validate_result(result, '上午能上吗？')
+        self.assertEqual(result['purchase_intent']['level'], 'unknown')
+        self.assertIn('omitted_ungrounded_items', result['quality_flags'])
 
     def test_learning_category_must_match(self):
         result=self.result('上午能上吗')
@@ -57,11 +58,13 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(result['learning_tags'][0]['raw_tag'], 'too_difficult')
         self.assertIn('invalid_learning_label', result['quality_flags'])
 
-    def test_missing_evidence_reports_field(self):
+    def test_missing_evidence_omits_item_without_stopping(self):
         result=self.result('上午能上吗')
         result['facts']=[{'kind':'need','statement':'测试'}]
-        with self.assertRaisesRegex(ValueError,r'facts\[0\]'):
-            validate_result(result,'上午能上吗？')
+        validate_result(result,'上午能上吗？')
+        self.assertEqual(result['facts'], [])
+        self.assertEqual(len(result['scenarios']), 1)
+        self.assertIn('omitted_ungrounded_items', result['quality_flags'])
 
     def test_schema_requires_evidence_for_each_label(self):
         from summarize import OUTPUT_SCHEMA
@@ -117,3 +120,22 @@ class SummaryTests(unittest.TestCase):
                       speaker_sources={'客户1': '上午能上吗'}, speaker_roles=roles)
         context = json.loads(call.call_args.args[0].split('【本次结构化输入】\n', 1)[1])
         self.assertEqual(context['speaker_roles'], roles)
+
+    def test_ungrounded_learning_tag_does_not_discard_grounded_tag(self):
+        for missing in (None, [], {}, '无', [{'quote': ''}], [{'quote': None}], [None]):
+            with self.subTest(missing=missing):
+                result = self.result('上午能上吗')
+                result['learning_tags'] = [
+                    {'category': 'background', 'tag': 'grade', 'evidence': missing},
+                    {'category': 'background', 'tag': 'curriculum_version',
+                     'evidence': [{'quote': '北师大版'}]},
+                ]
+                validate_result(result, '上午能上吗？北师大版')
+                self.assertEqual(len(result['learning_tags']), 1)
+                self.assertEqual(result['learning_tags'][0]['tag'], 'curriculum_version')
+
+    def test_empty_evidence_entry_is_dropped_but_real_evidence_is_kept(self):
+        result = self.result('上午能上吗')
+        result['scenarios'][0]['evidence'].append({'quote': ''})
+        validate_result(result, '上午能上吗？')
+        self.assertEqual(len(result['scenarios'][0]['evidence']), 1)

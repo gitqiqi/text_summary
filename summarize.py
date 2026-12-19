@@ -236,6 +236,37 @@ def normalize_label(item, field, allowed, fallback, result, flag):
             result['quality_flags'].append(flag)
 
 
+def omit_ungrounded_items(result):
+    """省略模型未提供有效引文的项目，不因此中断整组，也不替模型补证据。"""
+    omitted = False
+    for field in ('scenarios', 'facts', 'action_items', 'learning_tags', 'need_tags', 'service_tags'):
+        kept = []
+        for item in result[field]:
+            evidence = item.get('evidence') if isinstance(item, dict) else None
+            valid = [entry for entry in evidence if isinstance(entry, dict)
+                     and isinstance(entry.get('quote'), str) and entry['quote'].strip()] if isinstance(evidence, list) else []
+            if not valid:
+                omitted = True
+                continue
+            if len(valid) != len(evidence):
+                omitted = True
+            item['evidence'] = valid
+            kept.append(item)
+        result[field] = kept
+    intent = result['purchase_intent']
+    evidence = intent.get('evidence')
+    valid = [entry for entry in evidence if isinstance(entry, dict)
+             and isinstance(entry.get('quote'), str) and entry['quote'].strip()] if isinstance(evidence, list) else []
+    if intent['level'] != 'unknown' and not valid:
+        intent.update(level='unknown', reason=None)
+        omitted = True
+    if valid != evidence:
+        omitted = True
+    intent['evidence'] = valid
+    if omitted and 'omitted_ungrounded_items' not in result['quality_flags']:
+        result['quality_flags'].append('omitted_ungrounded_items')
+
+
 def validate_result(result, source, *, channels=None):
     if not isinstance(result, dict) or not isinstance(result.get('summary'), str) or not result['summary'].strip():
         raise ValueError('缺少有效摘要')
@@ -249,6 +280,7 @@ def validate_result(result, source, *, channels=None):
         raise ValueError('缺少或无效购买意向')
     if intent.get('scope') not in {'本机构','其他机构','不明'}:
         raise ValueError('购买意向归属无效')
+    omit_ungrounded_items(result)
     for key in ('scenarios', 'facts', 'action_items', 'learning_tags', 'need_tags', 'service_tags', 'purchase_intent'):
 
         for index, item in enumerate([intent] if key == 'purchase_intent' else result[key]):
@@ -273,8 +305,6 @@ def validate_result(result, source, *, channels=None):
             evidence = item.get('evidence')
             if key == 'purchase_intent' and item['level'] == 'unknown' and evidence == []:
                 continue
-            if not isinstance(evidence, list) or not evidence:
-                raise ValueError(f'{key}[{index}] 缺少原文依据；没有依据的项目应省略')
             for entry in evidence:
                 quote = entry.get('quote') if isinstance(entry, dict) else None
                 if not isinstance(quote, str) or not quote.strip():
