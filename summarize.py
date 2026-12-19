@@ -28,6 +28,21 @@ def summarize(text, *, msg_type="voice", left_text="", right_text=""):
     return result
 
 
+LEARNING = {
+ 'background': {'grade','curriculum_version','prior_experience','school_performance'},
+ 'mastery': {'strength','weak_point','calculation','reading_reasoning','application'},
+ 'adaptation': {'too_difficult','too_easy','pace_mismatch','understood','not_understood','teacher_style'},
+ 'classroom': {'attendance','punctuality','participation','accuracy','attention_observation'},
+ 'after_class': {'homework_completion','submission','correction','preview','review','replay_completion'},
+ 'goal': {'foundation','enrichment','placement_upgrade','exam_preparation','interest'},
+}
+NEEDS = {'schedule_conflict','limited_time','price_budget','teacher_preference','class_level',
+ 'learning_support','parent_support','device_access','materials_delivery','course_format','health_schedule','other'}
+SERVICES = {'callback','send_materials','assessment_followup','schedule_followup','tutoring_followup',
+ 'homework_followup','technical_support','logistics_followup','refund_followup','invoice_followup',
+ 'handoff','complaint_handling','other'}
+
+
 SCENARIOS = {
     'course_intro', 'student_background', 'assessment_placement', 'schedule_teacher',
     'reschedule_transfer', 'trial_experience', 'attendance_reminder', 'leave_makeup_replay',
@@ -43,18 +58,32 @@ STATES = {'mentioned', 'inquired', 'requested', 'proposed', 'agreed', 'processin
 def validate_result(result, source, *, channels=None):
     if not isinstance(result, dict) or not isinstance(result.get('summary'), str) or not result['summary'].strip():
         raise ValueError('缺少有效摘要')
-    for key in ('scenarios', 'facts', 'action_items', 'quality_flags'):
+    for key in ('scenarios', 'facts', 'action_items', 'quality_flags', 'learning_tags', 'need_tags', 'service_tags'):
         if not isinstance(result.get(key), list):
             raise ValueError(f'输出字段 {key} 必须是数组')
     if result.get('resolution') not in {'resolved', 'partially_resolved', 'unresolved', 'unknown', 'not_applicable'}:
         raise ValueError('无效解决状态')
-    for key in ('scenarios', 'facts', 'action_items'):
-        for item in result[key]:
+    intent = result.get('purchase_intent')
+    if not isinstance(intent, dict) or intent.get('level') not in {'explicit_enroll','considering','explicit_decline','unknown'}:
+        raise ValueError('缺少或无效购买意向')
+    if intent.get('scope') not in {'本机构','其他机构','不明'}:
+        raise ValueError('购买意向归属无效')
+    for key in ('scenarios', 'facts', 'action_items', 'learning_tags', 'need_tags', 'service_tags', 'purchase_intent'):
+
+        for item in ([intent] if key == 'purchase_intent' else result[key]):
             if not isinstance(item, dict):
                 raise ValueError('列表项必须是对象')
             if key == 'scenarios' and (item.get('code') not in SCENARIOS or item.get('state') not in STATES):
                 raise ValueError('无效场景或状态标签')
+            if key == 'learning_tags' and item.get('tag') not in LEARNING.get(item.get('category'), set()):
+                raise ValueError('学习标签与类别不匹配')
+            if key == 'need_tags' and item.get('category') not in NEEDS:
+                raise ValueError('无效诉求标签')
+            if key == 'service_tags' and (item.get('category') not in SERVICES or item.get('state') not in STATES):
+                raise ValueError('无效服务标签')
             evidence = item.get('evidence')
+            if key == 'purchase_intent' and item['level'] == 'unknown' and evidence == []:
+                continue
             if not isinstance(evidence, list) or not evidence:
                 raise ValueError('关键项目缺少原文依据')
             for entry in evidence:

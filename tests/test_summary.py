@@ -5,6 +5,8 @@ class SummaryTests(unittest.TestCase):
     def result(self, quote):
         return {'summary':'咨询上午排课', 'scenarios':[{'code':'schedule_teacher',
                 'state':'inquired','evidence':[{'quote':quote}]}],
+                'learning_tags':[], 'need_tags':[], 'service_tags':[],
+                'purchase_intent':{'level':'unknown','scope':'不明','evidence':[]},
                 'facts':[], 'action_items':[], 'quality_flags':[], 'resolution':'unknown'}
 
     def test_real_quote(self):
@@ -31,3 +33,16 @@ class SummaryTests(unittest.TestCase):
         result['scenarios'][0]['evidence'][0]['speaker']='右'
         with self.assertRaises(ValueError):
             validate_result(result, '上午能上吗？可以。', channels={'左':'上午能上吗？','右':'可以。'})
+
+
+    def test_intent_requires_evidence(self):
+        result=self.result('上午能上吗')
+        result['purchase_intent']['level']='explicit_enroll'
+        with self.assertRaises(ValueError):
+            validate_result(result, '上午能上吗？')
+
+    def test_learning_category_must_match(self):
+        result=self.result('上午能上吗')
+        result['learning_tags']=[{'category':'background','tag':'too_difficult'}]
+        with self.assertRaises(ValueError):
+            validate_result(result, '上午能上吗？')

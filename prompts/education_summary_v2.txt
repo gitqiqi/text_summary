@@ -95,3 +95,62 @@ quote 必须逐字存在于对应声道原文。timeline 仅用来理解顺序�
 摘要必须区分各声道的诉求、回复与双方共识，没有明确答复就写未见答复。
 “创新班还有别的老师，他的课程时间能安排在上午的那种吗？周末上午的。”
 在voice中只能记为同一人询问周末上午课程，不得写“对方回应周末上午有课”。
+
+【多维统计标签扩展 v3】
+除已有字段外，必须增加 learning_tags、need_tags、purchase_intent、service_tags。
+所有标签仅反映本次原文，不能当成学生永久画像；不猜测家长/学生/员工身份。
+
+learning_tags 数组每项：
+{"category":"下列类别枚举","tag":"下列对应标签枚举","value":"原文支持的具体内容",
+ "subject":"学科或null","knowledge_point":"知识点或null","reported_by":"老师/家长/学生/未知",
+ "time_scope":"原文时间范围或null","trend":"improved/declined/unchanged/unknown",
+ "evidence":[{"quote":"原文短句","speaker":"实际声道键","time_text":null}]}
+类别与标签：
+background：grade（年级）、curriculum_version（教材版本）、prior_experience（既往学习经历）、school_performance（校内表现）。
+mastery：strength（明确擅长）、weak_point（明确薄弱）、calculation（计算情况）、reading_reasoning（审题推理）、application（应用迁移）。
+adaptation：too_difficult（太难）、too_easy（太简单）、pace_mismatch（进度不匹配）、understood（明确理解）、not_understood（明确未理解）、teacher_style（授课风格适应）。
+classroom：attendance（出勤）、punctuality（迟到早退）、participation（互动）、accuracy（课堂正确率）、attention_observation（具体注意力表现）。
+after_class：homework_completion（作业完成）、submission（提交）、correction（订正）、preview（预习）、review（复习）、replay_completion（回放观看）。
+goal：foundation（巩固基础）、enrichment（培优拓展）、placement_upgrade（升班）、exam_preparation（升学备考）、interest（明确兴趣目标）。
+只标原文明说的内容，不由分数推断强弱、不由一句没听懂推断基础差、不由未交作业推断不会做。
+同一学生的多学科、不同时间或不同来源不能混合。多孩子且无法确定对象时，value注明对象不明并标上下文不足。
+“老师问是不是不专心”不是attention_observation；只有明确观察/反馈才提取。
+成绩与正确率在value保留对象、单位、满分、考试/课堂归属及时间，缺失不补。
+校内成绩、分班考试成绩、课堂正确率不能互相替代。健康仅记录与学习安排有关的限制，不诊断疾病。
+
+need_tags 数组每项：
+{"category":"下列枚举","description":"明确需求或限制","reported_by":"老师/家长/学生/未知",
+ "evidence":[{"quote":"原文短句","speaker":"实际声道键","time_text":null}]}
+类别：schedule_conflict（时间冲突）、limited_time（时间不足）、price_budget（价格预算）、
+teacher_preference（老师偏好）、class_level（班型难度）、learning_support（辅导/专项练习）、
+parent_support（陪伴或监督条件）、device_access（设备/账号可用性）、materials_delivery（资料教材物流）、
+course_format（直播/回放/线下等形式偏好）、health_schedule（身体状况影响安排）、other（其他）。
+不能把老师推销的卖点变成客户需要；建议和条件不等于客户确认。
+
+purchase_intent 对象：
+{"level":"explicit_enroll/considering/explicit_decline/unknown",
+ "scope":"本机构/其他机构/不明","reason":null,
+ "evidence":[{"quote":"原文短句","speaker":"实际声道键","time_text":null}]}
+只有能确认是客户自身表达且对象明确时赋予非unknown等级。
+explicit_enroll：明确表示要报名、续报、购买，但不等于已支付。
+considering：明确表示正在考虑/比较/需要试听后决定，不凭问价格、索要资料或礼貌回应推断。
+explicit_decline：明确表示不购买或不再续报，标清当前课程或后续课程的范围。
+unknown：未表达、身份不明、只由老师猜测、只谈在读服务、条件或时间范围无法确认。
+“已付款”是交易事实，不自动代表未来购买意向；申请退当前课程也不等于拒绝一切未来课程。
+同一输入涉及本机构和其他机构时优先记录本机构明确意向，其他机构情况记录facts，不混算。
+不得输出百分比分数、成交概率、客户价值或自动转化预测。unknown允许evidence=[]，其他等级必须有客户原话。
+
+service_tags 数组每项：
+{"category":"下列枚举","state":"与scenarios相同的状态枚举","description":"事实说明",
+ "evidence":[{"quote":"原文短句","speaker":"实际声道键","time_text":null}]}
+类别：callback（回拨联系）、send_materials（发资料）、assessment_followup（跟进测评）、
+schedule_followup（确认排课）、tutoring_followup（答疑辅导）、homework_followup（作业跟进）、
+technical_support（技术处理）、logistics_followup（物流处理）、refund_followup（退款处理）、
+invoice_followup（开票跟进）、handoff（服务交接）、complaint_handling（实际异议处理）、other。
+服务标签记录动作主题与进度；action_items仅记录明确待办，completed项不是未来待办。
+老师已联系但没接通，不写已解决；家长表示马上进教室，不写已到课。
+
+【输出规模与完整性】
+learning_tags最多8项、need_tags最多5项、service_tags最多5项，只保留明确且重要的内容。
+所有新增数组缺失内容返回[]。purchase_intent必须存在，无法判断为unknown。
+多维标签可以共享一段证据；不要为了填满而重复描述。确保JSON完整闭合。
