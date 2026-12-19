@@ -63,3 +63,18 @@ class SessionTests(unittest.TestCase):
         result['facts']=[{'evidence':[{'quote':'上午','speaker':'发送者1'}]}]
         locate_evidence(result,context['messages'])
         self.assertEqual(result['facts'][0]['evidence'][0]['location_status'],'ambiguous')
+
+    def test_unmatched_quote_preserved_without_invented_location(self):
+        from conversation import locate_evidence
+        key, messages = split_sessions([self.row(1)])[0]
+        context = build_context(key, messages, 30)
+        result = {k: [] for k in ('scenarios','facts','action_items','learning_tags','need_tags','service_tags')}
+        result['purchase_intent'] = {'evidence': []}
+        result['facts'] = [{'evidence': [{'quote': '没有这句话', 'speaker': '发送者1', 'time_text': '模型猜测时间', 'source_message_ids': [999]}]}]
+        locate_evidence(result, context['messages'])
+        evidence = result['facts'][0]['evidence'][0]
+        self.assertEqual(evidence['location_status'], 'unverified')
+        self.assertEqual(evidence['source_message_ids'], [])
+        self.assertEqual(evidence['source_message_times'], [])
+        self.assertIsNone(evidence['time_text'])
+        self.assertIn('unverified_evidence', result['quality_flags'])

@@ -54,3 +54,8 @@ session_id由会话键、首消息ID、分组间隔和规则版本生成。
 本地17项测试通过，原表小样本查询成功；未在服务器vLLM验证会话版，
 未执行新表DDL/写入。源表查询可能慢，可先由运维确认日期/会话字段索引。
 长会话仍受现有6000字符限制，超限明确报错，分段总结和token预算预检查尚未实现。
+
+引文未逐字匹配原文时不再中止保存：证据标记 verification_status=unverified，
+会话 quality_flags 加入 unverified_evidence。无法定位的证据 location_status=unverified，
+source_message_ids/source_message_times 为空数组，time_text=null；统计时可按此标记筛选。
+非空引文、合法说话方和标签结构校验仍保留。无需修改数据库表。

@@ -90,10 +90,13 @@ def locate_evidence(result, messages):
                            and m['text_status'] in ('text','transcript')
                            and evidence['quote'] in m['text']]
                 if not matches:
-                    raise ValueError('证据无法关联到来源消息')
+                    flags = result.setdefault('quality_flags', [])
+                    if 'unverified_evidence' not in flags:
+                        flags.append('unverified_evidence')
+                evidence['verification_status'] = 'verified' if matches else 'unverified'
                 evidence['source_message_ids'] = [m['source_message_id'] for m in matches]
                 evidence['source_message_times'] = [m['msg_time'] for m in matches]
-                evidence['location_status'] = 'unique' if len(matches) == 1 else 'ambiguous'
+                evidence['location_status'] = ('unique' if len(matches) == 1 else 'ambiguous') if matches else 'unverified'
                 # 消息级定位由原文程序匹配生成；不使用模型猜测的时间。
                 evidence['time_text'] = matches[0]['msg_time'] if len(matches) == 1 else None
     return result

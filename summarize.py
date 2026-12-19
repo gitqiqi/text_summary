@@ -131,15 +131,19 @@ def validate_result(result, source, *, channels=None):
                 raise ValueError(f'{key}[{index}] 缺少原文依据；没有依据的项目应省略')
             for entry in evidence:
                 quote = entry.get('quote') if isinstance(entry, dict) else None
-                if not isinstance(quote, str) or not quote.strip() or quote not in source:
-                    if not channels or not any(isinstance(quote, str) and quote.strip() and quote in value for value in channels.values()):
-                        raise ValueError('证据引文不在原文中，拒绝保存')
+                if not isinstance(quote, str) or not quote.strip():
+                    raise ValueError('证据引文必须是非空文本')
                 if channels is not None:
                     speaker = entry.get('speaker')
                     if speaker not in channels:
                         raise ValueError('模型编造或未明确证据声道，拒绝保存')
-                    if quote not in channels[speaker]:
-                        raise ValueError('引文不属于所标声道，拒绝保存')
+                    matched = quote in channels[speaker]
+                else:
+                    matched = quote in source
+                entry['verification_status'] = 'verified' if matched else 'unverified'
+                if not matched and 'unverified_evidence' not in result['quality_flags']:
+                    result['quality_flags'].append('unverified_evidence')
+
 
 
 

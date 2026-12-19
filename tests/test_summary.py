@@ -12,9 +12,11 @@ class SummaryTests(unittest.TestCase):
     def test_real_quote(self):
         validate_result(self.result('上午能上吗'), '老师，上午能上吗？')
 
-    def test_invented_quote_rejected(self):
-        with self.assertRaises(ValueError):
-            validate_result(self.result('已经安排好了'), '上午能上吗？')
+    def test_unmatched_quote_is_flagged(self):
+        result = self.result('已经安排好了')
+        validate_result(result, '上午能上吗？')
+        self.assertIn('unverified_evidence', result['quality_flags'])
+        self.assertEqual(result['scenarios'][0]['evidence'][0]['verification_status'], 'unverified')
 
     def test_unknown_label_rejected(self):
         result=self.result('上午能上吗')
@@ -31,8 +33,8 @@ class SummaryTests(unittest.TestCase):
     def test_quote_must_belong_to_channel(self):
         result=self.result('上午能上吗')
         result['scenarios'][0]['evidence'][0]['speaker']='右'
-        with self.assertRaises(ValueError):
-            validate_result(result, '上午能上吗？可以。', channels={'左':'上午能上吗？','右':'可以。'})
+        validate_result(result, '上午能上吗？可以。', channels={'左':'上午能上吗？','右':'可以。'})
+        self.assertEqual(result['scenarios'][0]['evidence'][0]['verification_status'], 'unverified')
 
 
     def test_intent_requires_evidence(self):
