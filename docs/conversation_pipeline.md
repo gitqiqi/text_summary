@@ -74,3 +74,9 @@ quality_flags 加入 invalid_scenario_label，不因此中止会话保存。
 不重复保存完整 JSON Schema。终端 usage 不打印 request_params_json 和 usage_json，
 保留模型、请求 ID、提示词哈希、起止时间、耗时及各项 token 数。
 数据库现有字段无需变更，历史记录不会自动清理。
+
+精简版 session-v3-education-compact：生成时限制场景4项、补充事实4项、待办3项、
+学习标签6项、诉求4项、服务3项，每项证据最多2条。优先一条短引文，合并重复背景，
+会话证据时间交由程序补充，模型不重复生成消息ID与时间。
+超过覆盖额度时提示 output_scope_limited；标签可能不覆盖所有次要事项。
+使用新的默认 summary_version 保留与旧版本的区别，无需改表。

@@ -18,7 +18,7 @@ EVIDENCE_SCHEMA = {
 }
 GROUNDED_ITEM_SCHEMA = {
     'type': 'object',
-    'properties': {'evidence': {'type': 'array', 'minItems': 1, 'items': EVIDENCE_SCHEMA}},
+    'properties': {'evidence': {'type': 'array', 'minItems': 1, 'maxItems': 2, 'items': EVIDENCE_SCHEMA}},
     'required': ['evidence'],
     'additionalProperties': True,
 }
@@ -120,6 +120,14 @@ for _field, _categories in (('need_tags', NEEDS), ('service_tags', SERVICES)):
     OUTPUT_SCHEMA['properties'][_field]['items'] = {
         **GROUNDED_ITEM_SCHEMA, 'properties': _properties, 'required': _required,
     }
+
+
+# 生成阶段限制条目数量，避免先生成大量重复内容再在客户端裁剪。
+OUTPUT_LIMITS = {'scenarios': 4, 'facts': 4, 'action_items': 3,
+                 'learning_tags': 6, 'need_tags': 4, 'service_tags': 3}
+for _field, _limit in OUTPUT_LIMITS.items():
+    OUTPUT_SCHEMA['properties'][_field]['maxItems'] = _limit
+OUTPUT_SCHEMA['properties']['purchase_intent']['properties']['evidence']['maxItems'] = 2
 
 
 def normalize_label(item, field, allowed, fallback, result, flag):

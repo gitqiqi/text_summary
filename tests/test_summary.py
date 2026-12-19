@@ -96,3 +96,10 @@ class SummaryTests(unittest.TestCase):
             item = OUTPUT_SCHEMA['properties'][field]['items']
             self.assertEqual(set(item['properties']['category']['enum']), allowed)
             self.assertIn('category', item['required'])
+
+    def test_compact_output_limits_apply_during_generation(self):
+        from summarize import OUTPUT_SCHEMA, OUTPUT_LIMITS
+        for field, limit in OUTPUT_LIMITS.items():
+            schema = OUTPUT_SCHEMA['properties'][field]
+            self.assertEqual(schema['maxItems'], limit)
+            self.assertEqual(schema['items']['properties']['evidence']['maxItems'], 2)
