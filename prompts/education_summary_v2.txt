@@ -8,7 +8,7 @@
 4. 内容在结束时已得到回答，不再作为未决问题或待办；后文修正前文时保留修正后的含义。没有定论的矛盾如实标记。
 
 【二、来源与表述】
-输入speaker_sources的键是唯一合法speaker。发送者1/2只代表稳定的发送账号，不代表固定的家长/员工。角色有原文明示或输入映射才使用，否则写未知。单条voice不能从时间片段猜出另一人或左右声道。
+输入speaker_sources的键是唯一合法speaker。若提供speaker_roles，它是数据库确认的账号角色，优先于文字称呼或模型猜测；员工1/客户1/未知1都是稳定账号标签。员工不是必然的授课老师，客户不是必然的家长或学生。没有原文明示时，正文用员工/客户，reported_by用员工/客户/未知。不能把同一个员工账号的两条消息描述为家长和老师互相答复。发送者1/2只代表稳定的发送账号，不代表固定的家长/员工。角色有原文明示或输入映射才使用，否则写未知。单条voice不能从时间片段猜出另一人或左右声道。
 conversation模式结合timeline前后消息理解指代；同一方多条消息不能当成不同人。图片、文件、通话占位符和缺失转写是信息缺口，不得从占位符推断内容。
 每项evidence包含quote、speaker、time_text。quote取对应发送者原文中最短且足够的连续片段；不改写、不拼接、不引用无关号码。会话模式time_text填null，来源消息ID和时间由程序补充；statement/action/value不要重复嵌入ID与时间。
 每项优先1条证据，确需双方原话才用2条。需要上下文才能判断时可用两条；不要用孤立“是的”证明复杂结论。
@@ -50,7 +50,7 @@ insufficient_context：只有附和、对象不明或含义无法恢复。不能
 同一code/state/scope合并。某方说“可以退”只表示退款政策介绍，不能用completed、requested或processing。礼貌“好的”不证明所有事项完成。
 
 【四、学习标签learning_tags】
-每项category、tag、value、subject、knowledge_point、reported_by、time_scope、trend、evidence；无依据的可空字段填null，reported_by无法确定为未知。trend为improved/declined/unchanged/unknown。
+每项category、tag、value、subject、knowledge_point、reported_by、time_scope、trend、evidence；无依据的可空字段填null，reported_by使用已确认的员工/客户，原文明示才细分家长/学生/老师，无法确定为未知。trend为improved/declined/unchanged/unknown。
 category和tag只能按以下配对：
 background：grade年级、curriculum_version教材、prior_experience过去上过的课/培训经历、school_performance校内表现。
 mastery：strength明确擅长、weak_point明确薄弱、calculation计算、reading_reasoning审题推理、application应用迁移。

@@ -95,3 +95,45 @@ class SessionTests(unittest.TestCase):
     def test_chat_md5_still_splits_on_time_gap(self):
         groups = split_sessions([self.row(1, chat_md5='chat1'), self.row(2, 45, chat_md5='chat1')])
         self.assertEqual(len(groups), 2)
+
+    def test_employee_lookup_follows_sender_in_both_directions(self):
+        a = self.row(1)
+        b = self.row(2, 5)
+        b.update(from_id='b', receive_id='a')
+        key, messages = split_sessions([a, b])[0]
+        context = build_context(key, messages, 30, employee_ids={'b'})
+        self.assertEqual(context['speaker_roles'], {'客户1': '客户', '员工1': '员工'})
+        self.assertEqual(context['messages'][0]['speaker_label'], '客户1')
+        self.assertEqual(context['messages'][1]['speaker_label'], '员工1')
+
+    def test_employee_only_messages_never_create_customer_speaker(self):
+        key, messages = split_sessions([self.row(1), self.row(2)])[0]
+        context = build_context(key, messages, 30, employee_ids={'a'})
+        self.assertEqual(context['speaker_roles'], {'员工1': '员工'})
+        self.assertEqual(len(context['channels']), 1)
+
+    def test_no_employee_match_does_not_assume_customer(self):
+        key, messages = split_sessions([self.row(1)])[0]
+        context = build_context(key, messages, 30, employee_ids=set())
+        self.assertEqual(context['speaker_roles'], {'未知1': '未知'})
+
+    def test_two_employees_remain_employees(self):
+        a, b = self.row(1), self.row(2)
+        b.update(from_id='b', receive_id='a')
+        key, messages = split_sessions([a, b])[0]
+        context = build_context(key, messages, 30, employee_ids={'a', 'b'})
+        self.assertEqual(context['speaker_roles'], {'员工1': '员工', '员工2': '员工'})
+
+    def test_group_non_employee_is_unknown(self):
+        row = self.row(1)
+        row['room_id'] = 'group'
+        key, messages = split_sessions([row])[0]
+        context = build_context(key, messages, 30, employee_ids={'b'})
+        self.assertEqual(context['speaker_roles'], {'未知1': '未知'})
+
+    def test_role_mapping_changes_input_hash_not_session_id(self):
+        key, messages = split_sessions([self.row(1)])[0]
+        unknown = build_context(key, messages, 30, employee_ids=set())
+        mapped = build_context(key, messages, 30, employee_ids={'a'})
+        self.assertEqual(unknown['session_id'], mapped['session_id'])
+        self.assertNotEqual(unknown['input_hash'], mapped['input_hash'])

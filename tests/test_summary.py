@@ -103,3 +103,16 @@ class SummaryTests(unittest.TestCase):
             schema = OUTPUT_SCHEMA['properties'][field]
             self.assertEqual(schema['maxItems'], limit)
             self.assertEqual(schema['items']['properties']['evidence']['maxItems'], 2)
+
+    def test_database_roles_are_included_in_model_input(self):
+        import json
+        from unittest.mock import patch
+        from summarize import summarize
+        result = self.result('上午能上吗')
+        result['scenarios'][0]['evidence'][0]['speaker'] = '客户1'
+        roles = {'客户1': '客户', '员工1': '员工'}
+        with patch('summarize.chat', return_value=json.dumps(result)) as call:
+            summarize('上午能上吗', msg_type='conversation',
+                      speaker_sources={'客户1': '上午能上吗'}, speaker_roles=roles)
+        context = json.loads(call.call_args.args[0].split('【本次结构化输入】\n', 1)[1])
+        self.assertEqual(context['speaker_roles'], roles)

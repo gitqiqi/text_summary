@@ -42,7 +42,7 @@ def main():
     p.add_argument('--limit',type=int,default=10)
     p.add_argument('--anchor-id',type=int,help='只处理该消息所属私聊/群聊，首次验证推荐使用')
     p.add_argument('--write',action='store_true')
-    p.add_argument('--summary-version',default='session-v4-education-boundaries')
+    p.add_argument('--summary-version',default='session-v5-education-db-roles')
     a=p.parse_args()
     if a.end<=a.start or min(a.gap_minutes,a.padding_hours,a.max_messages,a.limit)<=0:
         p.error('时间区间和数量参数必须有效')
@@ -98,6 +98,13 @@ def main():
             rows=cur.fetchall()
             if len(rows)>a.max_messages:
                 raise ValueError('选中会话对象的上下文超过max-messages，未截断；请减小padding-hours或limit，或提高上限')
+            # 不过滤离职/停用员工：历史消息的员工身份不应因当前在职状态丢失。
+            participant_ids=sorted({value for row in rows for value in
+                                    (row.get('from_id'),row.get('receive_id')) if value})
+            employee_ids=set()
+            if participant_ids:
+                cur.execute('SELECT DISTINCT user_id FROM book.we_user WHERE user_id=ANY(%s)', (participant_ids,))
+                employee_ids={row['user_id'] for row in cur.fetchall()}
             sessions=split_sessions(rows,a.gap_minutes)
             processed=0;boundary_skipped=0
             for key,messages in sessions:
@@ -107,7 +114,7 @@ def main():
                 if messages[0]['msg_time']<=start+timedelta(minutes=a.gap_minutes) or messages[-1]['msg_time']>=end-timedelta(minutes=a.gap_minutes):
                     boundary_skipped+=1
                     continue
-                context=build_context(key,messages,a.gap_minutes)
+                context=build_context(key,messages,a.gap_minutes,employee_ids=employee_ids)
                 base=dict(session_id=context['session_id'],summary_version=a.summary_version,
                     conversation_key=key,session_start=utc_naive(messages[0]['msg_time']),
                     session_end=utc_naive(messages[-1]['msg_time']),gap_minutes=a.gap_minutes,
@@ -121,7 +128,11 @@ def main():
                         continue
                 meta={}
                 try:
-                    result=summarize(context['timeline'],msg_type='conversation',speaker_sources=context['channels'],metadata=meta)
+                    result=summarize(context['timeline'],msg_type='conversation',speaker_sources=context['channels'],speaker_roles=context['speaker_roles'],metadata=meta)
+                    if '未知' in context['speaker_roles'].values():
+                        result['quality_flags']=list(dict.fromkeys(result['quality_flags']+['role_uncertain']))
+                    # 身份映射由程序附加，随 result_json 持久化，不让模型改写。
+                    result['speaker_roles']=context['speaker_roles']
                     locate_evidence(result, context['messages'])
                     if context['missing_count']:
                         result['quality_flags']=list(dict.fromkeys(result['quality_flags']+['unparsed_messages']))
@@ -133,7 +144,7 @@ def main():
                         status='success',error_code=None,run_id=str(uuid.uuid4()),batch_id=batch,
                         model_name=os.getenv('LLM_MODEL','qwen3-8b'),model_id=os.getenv('LLM_MODEL_ID'),
                         model_revision=os.getenv('LLM_MODEL_REVISION'),quantization=os.getenv('LLM_QUANTIZATION'),
-                        serving_engine_version=os.getenv('LLM_ENGINE_VERSION'),prompt_version='education-v4-boundaries')
+                        serving_engine_version=os.getenv('LLM_ENGINE_VERSION'),prompt_version='education-v5-db-roles')
                     conn.autocommit=False
                     try:
                         upsert(cur,'chat_session_summary',values,('session_id','summary_version'))
@@ -151,7 +162,7 @@ def main():
                     finally:
                         conn.autocommit=True
                 print(json.dumps(dict(session_id=context['session_id'],message_count=len(messages),missing_count=context['missing_count'],
-                    source_ids=[m['id'] for m in messages],summary=result,usage={k:v for k,v in meta.items() if k not in ('request_params_json','usage_json')},written=a.write),ensure_ascii=False,default=str),flush=True)
+                    source_ids=[m['id'] for m in messages],speaker_roles=context['speaker_roles'],summary=result,usage={k:v for k,v in meta.items() if k not in ('request_params_json','usage_json')},written=a.write),ensure_ascii=False,default=str),flush=True)
                 processed+=1
                 if processed>=a.limit:break
             print(json.dumps(dict(processed=processed,boundary_skipped=boundary_skipped,scanned_messages=len(rows))))

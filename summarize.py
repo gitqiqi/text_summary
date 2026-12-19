@@ -44,7 +44,7 @@ OUTPUT_SCHEMA = {
     'additionalProperties': False,
 }
 
-def summarize(text, *, msg_type="voice", left_text="", right_text="", metadata=None, speaker_sources=None):
+def summarize(text, *, msg_type="voice", left_text="", right_text="", metadata=None, speaker_sources=None, speaker_roles=None):
     if not text.strip():
         raise ValueError('文本为空')
     if len(text) > 6000:
@@ -63,6 +63,8 @@ def summarize(text, *, msg_type="voice", left_text="", right_text="", metadata=N
     if sum(map(len, channels.values())) + len(text) > 14000:
         raise ValueError('声道与时间线总输入过长，请分段处理')
     context = {'msg_type': msg_type, 'speaker_sources': channels, 'timeline': text}
+    if speaker_roles is not None:
+        context['speaker_roles'] = speaker_roles
     prompt = (Path(__file__).parent / 'prompts' / 'education_summary_v2.txt').read_text(encoding='utf-8')
     if metadata is not None:
         metadata['prompt_hash'] = hashlib.sha256(prompt.encode()).hexdigest()

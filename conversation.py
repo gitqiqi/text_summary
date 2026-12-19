@@ -59,8 +59,22 @@ def message_text(row):
     return f'[未解析的消息类型:{typ}]', 'unsupported'
 
 
-def build_context(key, messages, gap_minutes):
+def participant_roles(messages, employee_ids):
+    """员工由目录匹配；仅明确一对一且恰有一个员工时推定另一方为客户。"""
+    participants = {value for row in messages for value in
+                    (row.get('from_id'), row.get('receive_id')) if value}
+    roles = {value: ('员工' if value in employee_ids else '未知') for value in participants}
+    if (len(participants) == 2 and not any(row.get('room_id') for row in messages)
+            and sum(value in employee_ids for value in participants) == 1):
+        roles = {value: ('员工' if value in employee_ids else '客户') for value in participants}
+    return roles
+
+
+def build_context(key, messages, gap_minutes, *, employee_ids=None):
+    roles = participant_roles(messages, employee_ids) if employee_ids is not None else {}
     senders = {}
+    role_counts = {}
+    speaker_roles = {}
     channels = {}
     timeline = []
     details = []
@@ -68,7 +82,16 @@ def build_context(key, messages, gap_minutes):
         sender = row.get('from_id')
         # 无发送者时按消息隔离，不能把所有未知发送者合成一个人。
         sender_key = sender or f'unknown-message-{row["id"]}'
-        label = senders.setdefault(sender_key, f'发送者{len(senders)+1}')
+        if sender_key not in senders:
+            role = roles.get(sender, '未知')
+            if employee_ids is None:
+                label = f'发送者{len(senders)+1}'
+            else:
+                role_counts[role] = role_counts.get(role, 0) + 1
+                label = f'{role}{role_counts[role]}'
+            senders[sender_key] = label
+            speaker_roles[label] = role
+        label = senders[sender_key]
         text, status = message_text(row)
         if status in ('text', 'transcript'):
             channels.setdefault(label, []).append(text)
@@ -77,9 +100,9 @@ def build_context(key, messages, gap_minutes):
         details.append(dict(source_message_id=row['id'],sender_id=sender,speaker_label=label,
                             msg_time=stamp,msg_type=row['msg_type'],text_status=status,text=text))
     session_id = hashlib.sha256(json.dumps([key,messages[0]['id'],gap_minutes,'session-v1'],ensure_ascii=False).encode()).hexdigest()
-    digest = hashlib.sha256(json.dumps(details,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+    digest = hashlib.sha256(json.dumps({'messages': details, 'speaker_roles': speaker_roles},ensure_ascii=False,sort_keys=True).encode()).hexdigest()
     return dict(session_id=session_id,conversation_key=key,input_hash=digest,
-                timeline='\n'.join(timeline),channels={k:'\n'.join(v) for k,v in channels.items()},
+                timeline='\n'.join(timeline),speaker_roles=speaker_roles,channels={k:'\n'.join(v) for k,v in channels.items()},
                 messages=details,missing_count=sum(d['text_status'] not in ('text','transcript') for d in details))
 
 

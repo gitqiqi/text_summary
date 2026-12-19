@@ -92,3 +92,14 @@ max-messages 仍保留，用于保护选中对象的上下文不被截断。
 anchor-id 也使用锚点消息的 chat_md5 查询。相同 chat_md5 内按 gap-minutes 划分会话组，
 不把跨多天的完整聊天历史直接塞给模型。空 chat_md5 不进入批量候选，锚点缺失时明确报错。
 会话键变为 chat:<chat_md5>，生成的 session_id 与旧的双方ID分组版本不同；旧结果不自动删除。
+
+
+身份映射版 session-v5-education-db-roles：当前实际员工目录为 book.we_user，
+按 user_id 精确匹配所选消息的 from_id/receive_id；不取员工姓名、电话等无关字段。
+历史消息不按当前在职/启用/删除状态过滤员工身份。查询目录失败会报错，不悄悄改用模型猜测。
+一对一聊天恰有一个员工时另一方标客户；双方均匹配则都是员工；无人匹配、群内未匹配者标未知。
+客户不自动细分为家长或学生，员工不自动细分为授课老师。
+模型输入有稳定的员工1/客户1/未知1标签及speaker_roles；result_json也保存程序产生的speaker_roles。
+原始账号ID仍由chat_session_message.sender_id保留。角色未知时增加role_uncertain。
+角色映射参与input_hash；新增summary_version避免混用旧输出。无需改表。
+本地角色分配与输入传递测试通过，生产抽查5条消息确认user_id可匹配；尚未在服务器模型验证身份约束效果。
