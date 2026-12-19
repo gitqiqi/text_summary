@@ -62,47 +62,30 @@ def main():
             extra_filter=''
             extra_params=[]
             if a.anchor_id is not None:
-                cur.execute('SELECT room_id,from_id,receive_id FROM book.we_chat_data WHERE id=%s AND msg_time >= %s AND msg_time < %s',
+                cur.execute('SELECT chat_md5,room_id,from_id,receive_id FROM book.we_chat_data WHERE id=%s AND msg_time >= %s AND msg_time < %s',
                             (a.anchor_id,start,end))
                 anchor=cur.fetchone()
                 if not anchor:
                     raise ValueError('anchor-id不在读取时间范围内')
-                if anchor['room_id']:
-                    extra_filter=' AND room_id=%s'
-                    extra_params=[anchor['room_id']]
-                else:
-                    if not anchor['from_id'] or not anchor['receive_id']:
-                        raise ValueError('anchor消息缺少双方身份')
-                    extra_filter=" AND coalesce(room_id,'')='' AND ((from_id=%s AND receive_id=%s) OR (from_id=%s AND receive_id=%s))"
-                    extra_params=[anchor['from_id'],anchor['receive_id'],anchor['receive_id'],anchor['from_id']]
-            if a.anchor_id is None:
-                # 先选目标区间内有语音的会话对象，仅扩展这些对象的上下文。
-                # 私聊双方排序，与 conversation_key 的双向归并一致。
-                cur.execute("""SELECT coalesce(room_id,'') AS room,
-                    CASE WHEN coalesce(room_id,'')='' THEN least(from_id,receive_id) ELSE '' END AS party_a,
-                    CASE WHEN coalesce(room_id,'')='' THEN greatest(from_id,receive_id) ELSE '' END AS party_b,
-                    min(msg_time) AS first_voice
+                if not anchor['chat_md5'] or not anchor['chat_md5'].strip():
+                    raise ValueError('anchor消息缺少chat_md5，无法确定学生与员工的会话')
+                extra_filter=' AND chat_md5=%s'
+                extra_params=[anchor['chat_md5']]
+            else:
+                # chat_md5 标识同一个学生和员工的完整聊天记录。
+                cur.execute("""SELECT chat_md5,min(msg_time) AS first_voice
                     FROM book.we_chat_data
                     WHERE msg_time >= %s AND msg_time < %s AND msg_type='voice'
                       AND coalesce(is_revoke,0)=0 AND coalesce(del_flag,0)=0
-                      AND (coalesce(room_id,'')<>'' OR
-                           (coalesce(from_id,'')<>'' AND coalesce(receive_id,'')<>'' AND from_id<>receive_id))
-                    GROUP BY 1,2,3 ORDER BY first_voice,room,party_a,party_b LIMIT %s""",
+                      AND chat_md5 IS NOT NULL AND btrim(chat_md5)<>''
+                    GROUP BY chat_md5 ORDER BY first_voice,chat_md5 LIMIT %s""",
                     (a.start,a.end,a.limit))
                 candidates=cur.fetchall()
                 if not candidates:
                     print(json.dumps(dict(processed=0,boundary_skipped=0,scanned_messages=0)))
                     return
-                clauses=[]
-                for candidate in candidates:
-                    if candidate['room']:
-                        clauses.append('room_id=%s')
-                        extra_params.append(candidate['room'])
-                    else:
-                        clauses.append("(coalesce(room_id,'')='' AND ((from_id=%s AND receive_id=%s) OR (from_id=%s AND receive_id=%s)))")
-                        left,right=candidate['party_a'],candidate['party_b']
-                        extra_params.extend([left,right,right,left])
-                extra_filter=' AND ('+' OR '.join(clauses)+')'
+                extra_filter=' AND chat_md5 IN ('+','.join(['%s']*len(candidates))+')'
+                extra_params=[candidate['chat_md5'] for candidate in candidates]
             # 仅对选中对象扩展上下文，再按消息ID关联转写。
 
             cur.execute(f'''WITH source AS (

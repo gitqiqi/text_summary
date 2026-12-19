@@ -78,3 +78,20 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(evidence['source_message_times'], [])
         self.assertIsNone(evidence['time_text'])
         self.assertIn('unverified_evidence', result['quality_flags'])
+
+    def test_chat_md5_keeps_pair_together_despite_changed_fields(self):
+        a = self.row(1, chat_md5='student-employee')
+        b = self.row(2, 10, chat_md5='student-employee')
+        b.update(from_id='changed', receive_id='other', room_id='different')
+        groups = split_sessions([a, b])
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0][0], 'chat:student-employee')
+        self.assertEqual(len(groups[0][1]), 2)
+
+    def test_different_chat_md5_never_mix_same_parties(self):
+        groups = split_sessions([self.row(1, chat_md5='chat1'), self.row(2, chat_md5='chat2')])
+        self.assertEqual(len(groups), 2)
+
+    def test_chat_md5_still_splits_on_time_gap(self):
+        groups = split_sessions([self.row(1, chat_md5='chat1'), self.row(2, 45, chat_md5='chat1')])
+        self.assertEqual(len(groups), 2)

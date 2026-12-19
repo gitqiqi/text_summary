@@ -5,6 +5,9 @@ from datetime import timedelta
 
 
 def conversation_key(row):
+    chat_md5 = (row.get('chat_md5') or '').strip()
+    if chat_md5:
+        return 'chat:' + chat_md5
     room = (row.get('room_id') or '').strip()
     if room:
         return 'room:' + room

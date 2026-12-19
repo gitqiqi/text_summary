@@ -86,3 +86,9 @@ quality_flags 加入 invalid_scenario_label，不因此中止会话保存。
 不再读取该时间段全库所有对象的上下文。一个对象可能包含多个会话组；
 边界不完整或已处理的组会跳过，本轮结果可能不足 limit，limit 仍是上限。
 max-messages 仍保留，用于保护选中对象的上下文不被截断。
+
+聊天对象统一以 chat_md5 标识：它对应同一学生与员工的完整聊天记录。
+批量先选目标时间段有语音的最多 limit 个 chat_md5，再用这些值读取前后上下文；
+anchor-id 也使用锚点消息的 chat_md5 查询。相同 chat_md5 内按 gap-minutes 划分会话组，
+不把跨多天的完整聊天历史直接塞给模型。空 chat_md5 不进入批量候选，锚点缺失时明确报错。
+会话键变为 chat:<chat_md5>，生成的 session_id 与旧的双方ID分组版本不同；旧结果不自动删除。
