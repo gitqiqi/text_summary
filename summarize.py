@@ -1,13 +1,14 @@
 """通过本地 Qwen 服务总结 UTF-8 文本。"""
 import argparse
 import json
+import hashlib
 import sys
 from pathlib import Path
 
 from client import chat
 
 
-def summarize(text, *, msg_type="voice", left_text="", right_text=""):
+def summarize(text, *, msg_type="voice", left_text="", right_text="", metadata=None):
     if not text.strip():
         raise ValueError('文本为空')
     if len(text) > 6000:
@@ -23,7 +24,9 @@ def summarize(text, *, msg_type="voice", left_text="", right_text=""):
         raise ValueError('声道与时间线总输入过长，请分段处理')
     context = {'msg_type': msg_type, 'speaker_sources': channels, 'timeline': text}
     prompt = (Path(__file__).parent / 'prompts' / 'education_summary_v2.txt').read_text(encoding='utf-8')
-    result = json.loads(chat(prompt + '\n\n【本次结构化输入】\n' + json.dumps(context, ensure_ascii=False), json_mode=True))
+    if metadata is not None:
+        metadata['prompt_hash'] = hashlib.sha256(prompt.encode()).hexdigest()
+    result = json.loads(chat(prompt + '\n\n【本次结构化输入】\n' + json.dumps(context, ensure_ascii=False), json_mode=True, metadata=metadata))
     validate_result(result, text, channels=channels)
     return result
 

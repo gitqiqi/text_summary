@@ -89,34 +89,31 @@ python3 summarize.py examples/text.txt
 
 总结仅基于原文，提取主题、要点、结论和待办。当前入口最多 6000 字，超长文本明确报错。
 
-## 数据库试跑（bi.call_to_text）
+## 数据库试跑（新结果表与运行表）
 
-保持模型服务运行。在另一个终端安装客户端依赖：
+先手动创建 `bi.call_text_summary`（融合运行元数据后的字段）与
+`bi.call_text_summary_run`，见 sql/001_summary_tables.sql。
+批处理不再修改 bi.call_to_text，也不再支持 --init-schema。
 
 ```bash
 .venv/bin/python -m pip install -r requirements-client.txt
-```
-
-在本项目 `.env` 末尾补上原 call_to_text 的数据库连接配置：
-`DB_HOLOGRES_HOST`、`DB_HOLOGRES_PORT`、`DB_HOLOGRES_DATABASE`、
-`DB_HOLOGRES_USER`、`DB_HOLOGRES_PASSWORD`。不要覆盖已有模型配置，也不要提交密钥。
-API 默认使用 18000 端口，可用 `LLM_BASE_URL`、`LLM_API_KEY` 指定。
-
-先预览，再写入：
-
-```bash
 .venv/bin/python summarize_db.py --start-date 2026-09-01 --limit 10
-.venv/bin/python summarize_db.py --start-date 2026-09-01 --limit 10 --write --init-schema
+# 先验证预览，再写新表
+.venv/bin/python summarize_db.py --start-date 2026-09-01 --limit 10 --write
 ```
 
-预览会打印真实总结内容，请在受控终端查看。写入模式在原表新增
-`call_summary_json`（JSON 文本，summary 字段保存总结）、`call_summary_model`、
-`call_summary_time`。只处理日期下限之后有 all_channel_text 且尚未总结的记录。
-按 id 逐条处理，每条成功立即提交；原文变化则跳过更新，不覆盖已有总结。
-重复运行自动跳过成功记录。单条出错会打印 ID 并停止，修复后重跑；超过 6000 字不会截断。
-本机文件锁阻止同目录重复运行，不支持多服务器并发部署此批处理。
-账号需要 SELECT、UPDATE 权限；--init-schema 还需 ALTER 权限。
-未在目标数据库实测 DDL 和写入；此入口用于小批量试跑，尚未针对百万条全量调优。
+.env保留模型配置，并追加原项目DB_HOLOGRES_*连接配置。
+模型实际版本/量化/服务实例等审计配置见.env.example，不知道则留空；
+可用 `.venv/bin/python -m pip show vllm` 确认已安装的引擎版本再填写。
+默认API为18000端口，LLM_BASE_URL/LLM_API_KEY可覆盖。
+成功结果包含usage、起止时间与耗时，并关联每次请求的运行记录；未知token是NULL。
+预览不写任何数据库表。写入模式先提交running，成功结果与运行success同事务提交；
+请求失败保留已知usage与错误类型，不存可能包含敏感数据的异常全文。
+进程被强制终止可能留下running记录，需要人工核查，不代表服务没有消耗token。
+按来源ID+summary_version跳过已成功记录；修改提示词/模型配置后使用新的
+--summary-version，否则旧结果不会自动重算。
+本机文件锁不支持跨服务器互斥。目标库事务和写入仍需真实小批量验证。
+标签/证据暂保留在result_json，尚未展开到标签/证据明细表。
 
 ## 提示词 v2
 

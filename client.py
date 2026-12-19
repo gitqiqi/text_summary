@@ -2,6 +2,8 @@
 import argparse
 import json
 import os
+import time
+from datetime import datetime, timezone
 from urllib.request import Request, urlopen
 
 
@@ -17,7 +19,7 @@ def request(path, payload=None):
         return json.load(response)
 
 
-def chat(text, *, json_mode=False):
+def chat(text, *, json_mode=False, metadata=None):
     payload = {
         'model': os.getenv('LLM_MODEL', 'qwen3-8b'),
         'messages': [{'role': 'user', 'content': text}],
@@ -26,8 +28,24 @@ def chat(text, *, json_mode=False):
     }
     if json_mode:
         payload['response_format'] = {'type': 'json_object'}
-    result = request('/chat/completions', payload)
+    meta = metadata if metadata is not None else {}
+    meta['started_at'] = datetime.now(timezone.utc).replace(tzinfo=None)
+    meta['request_params_json'] = json.dumps({k:v for k,v in payload.items() if k != 'messages'})
+    started = time.monotonic()
+    try:
+        result = request('/chat/completions', payload)
+    finally:
+        meta['finished_at'] = datetime.now(timezone.utc).replace(tzinfo=None)
+        meta['duration_ms'] = int((time.monotonic() - started) * 1000)
+    usage = result.get('usage') or {}
+    meta.update(api_request_id=result.get('id'), response_model=result.get('model'),
+                usage_json=json.dumps(usage) if usage else None)
+    for key in ('prompt_tokens', 'completion_tokens', 'total_tokens'):
+        meta[key] = usage.get(key)
+    meta['cached_tokens'] = (usage.get('prompt_tokens_details') or {}).get('cached_tokens')
+
     choice = result['choices'][0]
+    meta['finish_reason'] = choice['finish_reason']
     if choice['finish_reason'] != 'stop':
         raise ValueError(f"响应未正常完成：{choice['finish_reason']}")
     return choice['message']['content']

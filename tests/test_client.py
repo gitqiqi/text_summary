@@ -22,3 +22,24 @@ class ClientTests(unittest.TestCase):
         with patch('client.request', return_value=response):
             with self.assertRaises(ValueError):
                 client.chat('测试')
+
+    def test_usage_retained_when_output_truncated(self):
+        response = {'id':'req-1','model':'qwen3-8b','usage':{'prompt_tokens':20,
+                    'completion_tokens':10,'total_tokens':30},
+                    'choices':[{'finish_reason':'length','message':{'content':'partial'}}]}
+        meta={}
+        with patch('client.request',return_value=response):
+            with self.assertRaises(ValueError):
+                client.chat('测试',metadata=meta)
+        self.assertEqual(meta['total_tokens'],30)
+        self.assertIsNone(meta['cached_tokens'])
+        self.assertEqual(meta['finish_reason'],'length')
+        self.assertIn('finished_at',meta)
+
+    def test_network_failure_has_timing_but_no_fake_usage(self):
+        meta={}
+        with patch('client.request',side_effect=TimeoutError):
+            with self.assertRaises(TimeoutError):
+                client.chat('测试',metadata=meta)
+        self.assertIn('duration_ms',meta)
+        self.assertNotIn('total_tokens',meta)
