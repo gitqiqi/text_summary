@@ -128,3 +128,35 @@ python3 summarize.py examples/text.txt
 未提取到就留空，不补“最接近”的标签；事实与待办由第一阶段填入，分类阶段不能新增。
 默认版本为 session-v6-education-two-stage，无需改表或重启vLLM；一般每组调用两次模型，
 用量合计保存，准确性仍需服务器样本验证。单文本/通话入口暂保持原流程。
+
+## 近3天全量入库与日常调度
+
+`bash run_daily.sh` 会写数据库：默认按北京时间读取今天零点之前的3个完整自然日，
+与call_to_text的LOOKBACK_DAYS=3自然日窗口一致（如服务器使用其他时区，应设置SUMMARY_TIMEZONE对齐）。
+遍历窗口内所有有语音、非空chat_md5的聊天对象，每个对象独立读取完整上下文并划分会话组，
+没有10组上限；单组推理失败继续，单聊天读取/写入失败继续其他聊天，最终失败数非零时退出码为1。
+相同版本已成功且input_hash未变化的会话自动跳过，失败或后续补齐转写可在下轮重试。
+日志：logs/summary_daily_YYYY-MM-DD.log。批次锁防重复；超大单聊天仍会明确报错，不截断。
+边界不完整的组仍跳过；会话开始边界变化可能产生新session_id，旧结果不自动清理。
+长会话超过模型输入上限仍会失败，日志会保留，不能把最终退出失败当成全量完成。
+
+服务器先拉取代码，手动启动第一轮：
+
+```bash
+git pull
+mkdir -p logs
+nohup bash run_daily.sh > logs/summary_daily_launcher.log 2>&1 < /dev/null &
+# 查看本轮处理进度
+tail -f logs/summary_daily_$(date +%F).log
+```
+
+日常任务建议接在转写成功后执行。`crontab -e`将原00:10那条替换为以下一行，
+不是额外增加一条；原00:40历史任务和01:00其他项目任务保持：
+
+```cron
+10 0 * * * /bin/bash /home/wenba/laiqiqi/text_summary/scripts/run_after_transcription.sh >> /home/wenba/laiqiqi/call_to_text/logs/manual_daily_shard1.log 2>&1
+```
+
+该脚本沿用原转写锁与参数，只有转写命令成功退出才执行总结。它不保证停止并行的历史转写任务，
+vLLM和转写仍共用GPU，应维持现有可用显存预算。不要同时保留原00:10任务以免重复转写。
+历史会话超过3天后不再自动重试；请从日志检查failed_chats及逐会话failed/boundary_skipped。

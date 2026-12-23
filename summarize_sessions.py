@@ -42,6 +42,7 @@ def main():
     p.add_argument('--limit',type=int,default=10)
     p.add_argument('--anchor-id',type=int,help='只处理该消息所属私聊/群聊，首次验证推荐使用')
     p.add_argument('--write',action='store_true')
+    p.add_argument('--continue-on-error',action='store_true',help='模型处理失败时记录并继续其他会话，最终以非零退出')
     p.add_argument('--summary-version',default='session-v6-education-two-stage')
     a=p.parse_args()
     if a.end<=a.start or min(a.gap_minutes,a.padding_hours,a.max_messages,a.limit)<=0:
@@ -106,7 +107,7 @@ def main():
                 cur.execute('SELECT DISTINCT user_id FROM book.we_user WHERE user_id=ANY(%s)', (participant_ids,))
                 employee_ids={row['user_id'] for row in cur.fetchall()}
             sessions=split_sessions(rows,a.gap_minutes)
-            processed=0;boundary_skipped=0
+            processed=0;boundary_skipped=0;failed=0
             for key,messages in sessions:
                 # 只处理在目标范围内出现过语音的组，包含组内目标范围之外的上下文。
                 if not any(m['msg_type']=='voice' and a.start<=m['msg_time']<a.end for m in messages):
@@ -137,7 +138,13 @@ def main():
                     if context['missing_count']:
                         result['quality_flags']=list(dict.fromkeys(result['quality_flags']+['unparsed_messages']))
                 except Exception as exc:
-                    # 本轮不覆盖旧成功结果；预览也明确停止，避免遗漏会话。
+                    if a.continue_on_error:
+                        failed+=1
+                        print(json.dumps({'session_id':context['session_id'], 'status':'failed',
+                              'error_type':type(exc).__name__,
+                              'error':str(exc) if isinstance(exc,ValueError) else '接口调用失败'},ensure_ascii=False),flush=True)
+                        continue
+                    # 本轮不覆盖旧成功结果。
                     raise RuntimeError(f'session={context["session_id"]} {type(exc).__name__}: {str(exc) if isinstance(exc,ValueError) else "接口调用失败"}') from None
                 if a.write:
                     values=dict(base,**meta,summary_text=result['summary'],result_json=json.dumps(result,ensure_ascii=False),
@@ -165,7 +172,9 @@ def main():
                     source_ids=[m['id'] for m in messages],speaker_roles=context['speaker_roles'],summary=result,usage={k:v for k,v in meta.items() if k not in ('request_params_json','usage_json')},written=a.write),ensure_ascii=False,default=str),flush=True)
                 processed+=1
                 if processed>=a.limit:break
-            print(json.dumps(dict(processed=processed,boundary_skipped=boundary_skipped,scanned_messages=len(rows))))
+            print(json.dumps(dict(processed=processed,boundary_skipped=boundary_skipped,scanned_messages=len(rows),failed=failed)))
+            if failed:
+                raise RuntimeError(f'本轮有{failed}个会话失败，已继续其他会话；失败结果未保存')
     finally:
         conn.close()
 

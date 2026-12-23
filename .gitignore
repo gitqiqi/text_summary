@@ -9,3 +9,5 @@ dist/
 .summary_db.lock
 analysis/
 .summary_sessions.lock
+
+.summary_daily.lock
