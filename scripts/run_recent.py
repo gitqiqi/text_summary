@@ -86,11 +86,20 @@ def run():
         conn.set_session(readonly=True)
         with conn.cursor() as cur:
             cur.execute("SET statement_timeout='120s'")
-            cur.execute("""SELECT chat_md5,min(id) AS anchor_id FROM book.we_chat_data
-                WHERE msg_time >= %s AND msg_time < %s AND msg_type='voice'
+            cur.execute("""SELECT chat_md5,
+                       min(id) AS anchor_id,
+                       max(msg_time) FILTER (WHERE from_id NOT IN
+                           (SELECT user_id FROM book.we_user)) AS last_customer_time,
+                       bool_or(from_id NOT IN (SELECT user_id FROM book.we_user)) AS has_customer_message
+                FROM book.we_chat_data
+                WHERE msg_time >= %s AND msg_time < %s
+                  AND msg_type NOT IN ('image','emoticon','file','video','location','card','system','revoke')
                   AND coalesce(is_revoke,0)=0 AND coalesce(del_flag,0)=0
                   AND chat_md5 IS NOT NULL AND btrim(chat_md5)<>''
-                GROUP BY chat_md5 ORDER BY min(msg_time),chat_md5""", (start,end))
+                GROUP BY chat_md5
+                ORDER BY has_customer_message DESC,
+                         last_customer_time DESC NULLS LAST,
+                         min(msg_time),chat_md5""", (start,end))
             anchors = [row[1] for row in cur.fetchall()]
     failed = 0
     for index, anchor in enumerate(anchors, 1):

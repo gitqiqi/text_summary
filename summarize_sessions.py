@@ -80,7 +80,7 @@ def main():
                       AND msg_type NOT IN ('image','emoticon','file','video','location','card','system','revoke')
                       AND coalesce(is_revoke,0)=0 AND coalesce(del_flag,0)=0
                       AND chat_md5 IS NOT NULL AND btrim(chat_md5)<>''
-                    GROUP BY chat_md5 ORDER BY first_voice,chat_md5 LIMIT %s""",
+                    GROUP BY chat_md5 ORDER BY first_message,chat_md5 LIMIT %s""",
                     (a.start,a.end,a.limit))
                 candidates=cur.fetchall()
                 if not candidates:
