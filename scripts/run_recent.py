@@ -4,6 +4,9 @@ import json
 import os
 import subprocess
 import sys
+import time
+import fcntl
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -18,6 +21,44 @@ def date_window(days, now):
     return end - timedelta(days=days), end
 
 
+@contextmanager
+def model_turn(root, background=False, interval=30):
+    """每日任务优先；历史每处理一个聊天让出一次资源。"""
+    with open(root / '.summary_work.lock', 'a') as work:
+        while True:
+            if background:
+                with open(root / '.summary_daily.lock', 'a') as daily:
+                    try:
+                        fcntl.flock(daily, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        print(json.dumps({'event':'waiting_for_daily'}), flush=True)
+                        time.sleep(interval)
+                        continue
+                    finally:
+                        fcntl.flock(daily, fcntl.LOCK_UN)
+            try:
+                fcntl.flock(work, fcntl.LOCK_EX | (fcntl.LOCK_NB if background else 0))
+            except BlockingIOError:
+                time.sleep(interval)
+                continue
+            if background:
+                # 获得执行锁后再次确认，避免排队期间日常任务已启动。
+                with open(root / '.summary_daily.lock', 'a') as daily:
+                    try:
+                        fcntl.flock(daily, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        fcntl.flock(work, fcntl.LOCK_UN)
+                        time.sleep(interval)
+                        continue
+                    finally:
+                        fcntl.flock(daily, fcntl.LOCK_UN)
+            break
+        try:
+            yield
+        finally:
+            fcntl.flock(work, fcntl.LOCK_UN)
+
+
 def run():
     import psycopg2
     from dotenv import load_dotenv
@@ -25,6 +66,7 @@ def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--days', type=int, default=int(os.getenv('LOOKBACK_DAYS', '3')))
     parser.add_argument('--timezone', default=os.getenv('SUMMARY_TIMEZONE', 'Asia/Shanghai'))
+    parser.add_argument('--background', action='store_true', help='历史任务让日常任务优先')
     parser.add_argument('--start-date')
     parser.add_argument('--end-date')
     args = parser.parse_args()
@@ -59,7 +101,8 @@ def run():
                    '--max-messages', os.getenv('SUMMARY_MAX_MESSAGES','20000'),
                    '--padding-hours', os.getenv('SUMMARY_PADDING_HOURS','24'),
                    '--write', '--continue-on-error']
-        result = subprocess.run(command, cwd=ROOT)
+        with model_turn(ROOT, background=args.background):
+            result = subprocess.run(command, cwd=ROOT)
         if result.returncode:
             failed += 1
             print(json.dumps({'event':'chat_failed','anchor_id':anchor,'exit_code':result.returncode}),flush=True)

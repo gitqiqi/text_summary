@@ -14,3 +14,5 @@ analysis/
 
 .summary_backfill.lock
 .summary_backfill.state
+
+.summary_work.lock

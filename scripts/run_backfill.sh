@@ -13,7 +13,7 @@ while [[ "$START_DATE" < "$END_DATE" ]]; do
   BATCH_END=$(date -d "$START_DATE + $BATCH_DAYS days" +%F)
   [[ "$BATCH_END" > "$END_DATE" ]] && BATCH_END="$END_DATE"
   echo "$(date -Is) backfill $START_DATE -> $BATCH_END" | tee -a logs/summary_backfill.log
-  .venv/bin/python -u scripts/run_recent.py --start-date "$START_DATE" --end-date "$BATCH_END" >> logs/summary_backfill.log 2>&1
+  .venv/bin/python -u scripts/run_recent.py --background --start-date "$START_DATE" --end-date "$BATCH_END" >> logs/summary_backfill.log 2>&1
   status=$?
   if (( status != 0 )); then echo "$(date -Is) failed status=$status, cursor stays $START_DATE" | tee -a logs/summary_backfill.log; exit $status; fi
   printf '%s' "$BATCH_END" > "$STATE_FILE"
