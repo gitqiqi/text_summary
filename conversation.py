@@ -55,6 +55,24 @@ def _related_text(previous, current):
     return bool(terms(left) & terms(right))
 
 
+def _related_history(history, current):
+    """用当前消息前的最多20条原文判断跨较长间隔是否仍是同一事项。"""
+    right = _row_text(current)
+    if not right:
+        return False
+    right_terms = {token for token in re.findall(r'[一二三四五六七八九十百千万\dA-Za-z]{2,}|[\u4e00-\u9fff]{2,}', right)
+                   if token not in {'你好', '谢谢', '好的', '可以', '对的'} }
+    if not right_terms:
+        return False
+    for previous in history[-20:]:
+        left = _row_text(previous)
+        left_terms = {token for token in re.findall(r'[一二三四五六七八九十百千万\dA-Za-z]{2,}|[\u4e00-\u9fff]{2,}', left)
+                      if token not in {'你好', '谢谢', '好的', '可以', '对的'} }
+        if len(right_terms & left_terms) >= 1:
+            return True
+    return False
+
+
 def split_sessions(rows, gap_minutes=30, *, related_gap_minutes=180):
     if gap_minutes <= 0 or related_gap_minutes < gap_minutes:
         raise ValueError('会话间隔参数无效')
@@ -73,7 +91,8 @@ def split_sessions(rows, gap_minutes=30, *, related_gap_minutes=180):
             if current:
                 gap = row['msg_time'] - current[-1]['msg_time']
                 if gap > timedelta(minutes=related_gap_minutes):
-                    split = True
+                    # 长间隔不再单独决定拆分；同一 chat_md5 的前20条消息仍有主题承接时合并。
+                    split = not _related_history(current, row)
                 elif gap > timedelta(minutes=gap_minutes) and not _related_text(current[-1], row):
                     split = True
             if split:
