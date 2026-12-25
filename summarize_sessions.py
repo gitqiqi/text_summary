@@ -12,7 +12,7 @@ import psycopg2
 from psycopg2 import sql
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
-from conversation import split_sessions, build_context, locate_evidence
+from conversation import split_sessions, build_context, locate_evidence, message_text
 from summarize import summarize
 
 
@@ -74,9 +74,10 @@ def main():
                 extra_params=[anchor['chat_md5']]
             else:
                 # chat_md5 标识同一个学生和员工的完整聊天记录。
-                cur.execute("""SELECT chat_md5,min(msg_time) AS first_voice
+                cur.execute("""SELECT chat_md5,min(msg_time) AS first_message
                     FROM book.we_chat_data
-                    WHERE msg_time >= %s AND msg_time < %s AND msg_type='voice'
+                    WHERE msg_time >= %s AND msg_time < %s
+                      AND msg_type NOT IN ('image','emoticon','file','video','location','card','system','revoke')
                       AND coalesce(is_revoke,0)=0 AND coalesce(del_flag,0)=0
                       AND chat_md5 IS NOT NULL AND btrim(chat_md5)<>''
                     GROUP BY chat_md5 ORDER BY first_voice,chat_md5 LIMIT %s""",
@@ -109,8 +110,10 @@ def main():
             sessions=split_sessions(rows,a.gap_minutes)
             processed=0;boundary_skipped=0;failed=0
             for key,messages in sessions:
-                # 只处理在目标范围内出现过语音的组，包含组内目标范围之外的上下文。
-                if not any(m['msg_type']=='voice' and a.start<=m['msg_time']<a.end for m in messages):
+                # 只处理目标范围内至少有一条可提取文字的消息的组。
+                if not any(a.start <= m['msg_time'] < a.end
+                           and message_text(m)[1] in ('text', 'transcript')
+                           for m in messages):
                     continue
                 if messages[0]['msg_time']<=start+timedelta(minutes=a.gap_minutes) or messages[-1]['msg_time']>=end-timedelta(minutes=a.gap_minutes):
                     boundary_skipped+=1

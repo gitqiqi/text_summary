@@ -20,15 +20,25 @@ def conversation_key(row):
 
 def _row_text(row):
     """用于分组的轻量文本；不调用模型，避免分组本身产生额外成本。"""
-    if row.get('msg_type') == 'voice' and row.get('all_channel_text'):
+    if row.get('msg_type') in {'image', 'emoticon', 'file', 'video', 'location', 'card', 'system', 'revoke'}:
+        return ''
+    if row.get('msg_type') in ('voice', 'meeting_voice_call') and row.get('all_channel_text'):
         return str(row['all_channel_text'])
-    if row.get('msg_type') == 'text':
-        try:
-            content = json.loads(row.get('content') or '{}')
-            value = content.get('text', {}).get('content')
-            return value if isinstance(value, str) else ''
-        except (ValueError, AttributeError, TypeError):
-            return ''
+    try:
+        content = json.loads(row.get('content') or '{}')
+    except (ValueError, AttributeError, TypeError):
+        content = row.get('content') if isinstance(row.get('content'), str) else {}
+    values = []
+    def collect(value):
+        if isinstance(value, str) and value.strip():
+            values.append(value.strip())
+        elif isinstance(value, dict):
+            for key in ('content', 'text', 'title', 'description', 'remark'):
+                if key in value:
+                    collect(value[key])
+    collect(content)
+    if values:
+        return ' '.join(dict.fromkeys(values))
     return ''
 
 
@@ -77,19 +87,15 @@ def split_sessions(rows, gap_minutes=30, *, related_gap_minutes=180):
 
 def message_text(row):
     typ = row['msg_type']
-    if typ == 'voice':
+    if typ in {'image', 'emoticon', 'file', 'video', 'location', 'card', 'system', 'revoke'}:
+        return f'[未解析的消息类型:{typ}]', 'unsupported'
+    if typ in ('voice', 'meeting_voice_call'):
         value = row.get('all_channel_text')
         return (value, 'transcript') if value and value.strip() else ('[语音尚无有效转写]', 'missing_transcript')
-    if typ == 'meeting_voice_call':
-        return '[完整电话录音，需按左右声道单独总结，本会话不推断其内容]', 'unparsed_call'
-    if typ == 'text':
-        try:
-            content = json.loads(row.get('content') or '{}')
-            value = content.get('text', {}).get('content')
-            if isinstance(value, str) and value.strip():
-                return value, 'text'
-        except (ValueError, AttributeError):
-            pass
+    value = _row_text(row)
+    if value:
+        return value, 'text'
+    if typ in ('text', 'quote', 'chatroom_text'):
         return '[文字消息结构无法解析]', 'unparsed_text'
     return f'[未解析的消息类型:{typ}]', 'unsupported'
 
