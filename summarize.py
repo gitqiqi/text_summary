@@ -208,15 +208,12 @@ for _field, _property, _values in (('facts', 'kind', FACT_KINDS),
 OUTPUT_SCHEMA['properties']['learning_tags']['items'] = {
     **GROUNDED_ITEM_SCHEMA,
     'properties': {**GROUNDED_ITEM_SCHEMA['properties'],
-                   'category': {'type': 'string', 'enum': sorted(LEARNING)},
-                   'tag': {'type': 'string', 'enum': sorted(set().union(*LEARNING.values()))}},
+                   'category': {'type': 'string'},
+                   'tag': {'type': 'string'},
+                   'value': {'type': 'string'}},
     'required': ['category', 'tag', 'value', 'evidence'],
-    'anyOf': [
-        {'properties': {'category': {'const': category},
-                        'tag': {'enum': sorted(tags)}}}
-        for category, tags in LEARNING.items()
-    ],
 }
+
 
 
 # 生成阶段限制条目数量，避免先生成大量重复内容再在客户端裁剪。

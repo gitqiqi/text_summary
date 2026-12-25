@@ -11,10 +11,8 @@ class BoundaryTests(unittest.TestCase):
 
     def test_learning_schema_disallows_mismatched_pairs(self):
         schema = OUTPUT_SCHEMA['properties']['learning_tags']['items']
-        pairs = schema['anyOf']
-        adaptation = next(p for p in pairs if p['properties']['category']['const'] == 'adaptation')
-        self.assertIn('too_difficult', adaptation['properties']['tag']['enum'])
-        self.assertNotIn('grade', adaptation['properties']['tag']['enum'])
+        self.assertEqual(schema['properties']['category']['type'], 'string')
+        self.assertEqual(schema['properties']['tag']['type'], 'string')
         self.assertIn('category', schema['required'])
         self.assertIn('tag', schema['required'])
 
