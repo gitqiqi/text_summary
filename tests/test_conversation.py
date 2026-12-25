@@ -10,7 +10,8 @@ class SessionTests(unittest.TestCase):
 
     def test_both_directions_same_session_and_gap_split(self):
         a=self.row(1);b=self.row(2,10);b.update(from_id='b',receive_id='a')
-        groups=split_sessions([self.row(3,45),b,a])
+        far=self.row(3,45); far['content']='{"text":{"content":"退款发票地址"}}'
+        groups=split_sessions([far,b,a])
         self.assertEqual([len(g[1]) for g in groups],[2,1])
 
     def test_group_rooms_do_not_mix(self):
@@ -93,7 +94,8 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(len(groups), 2)
 
     def test_chat_md5_still_splits_on_time_gap(self):
-        groups = split_sessions([self.row(1, chat_md5='chat1'), self.row(2, 45, chat_md5='chat1')])
+        far = self.row(2, 45, chat_md5='chat1'); far['content']='{"text":{"content":"退款发票地址"}}'
+        groups = split_sessions([self.row(1, chat_md5='chat1'), far])
         self.assertEqual(len(groups), 2)
 
     def test_employee_lookup_follows_sender_in_both_directions(self):
@@ -137,3 +139,21 @@ class SessionTests(unittest.TestCase):
         mapped = build_context(key, messages, 30, employee_ids={'a'})
         self.assertEqual(unknown['session_id'], mapped['session_id'])
         self.assertNotEqual(unknown['input_hash'], mapped['input_hash'])
+
+    def test_related_text_can_bridge_normal_gap(self):
+        a = self.row(1, 0, chat_md5='chat1')
+        b = self.row(2, 60, chat_md5='chat1')
+        b['content'] = '{"text":{"content":"所以明天继续测试"}}'
+        self.assertEqual(len(split_sessions([a, b])), 1)
+
+    def test_unrelated_text_still_splits_after_normal_gap(self):
+        a = self.row(1, 0, chat_md5='chat1')
+        b = self.row(2, 60, chat_md5='chat1')
+        b['content'] = '{"text":{"content":"退款发票地址"}}'
+        self.assertEqual(len(split_sessions([a, b])), 2)
+
+    def test_related_gap_has_upper_bound(self):
+        a = self.row(1, 0, chat_md5='chat1')
+        b = self.row(2, 240, chat_md5='chat1')
+        b['content'] = '{"text":{"content":"所以明天继续测试"}}'
+        self.assertEqual(len(split_sessions([a, b])), 2)
