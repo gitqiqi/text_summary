@@ -25,8 +25,16 @@ def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--days', type=int, default=int(os.getenv('LOOKBACK_DAYS', '3')))
     parser.add_argument('--timezone', default=os.getenv('SUMMARY_TIMEZONE', 'Asia/Shanghai'))
+    parser.add_argument('--start-date')
+    parser.add_argument('--end-date')
     args = parser.parse_args()
-    start, end = date_window(args.days, datetime.now(ZoneInfo(args.timezone)))
+    if args.start_date or args.end_date:
+        if not args.start_date or not args.end_date or args.start_date >= args.end_date:
+            parser.error('--start-date 和 --end-date 必须同时提供且 start < end')
+        start = datetime.fromisoformat(args.start_date).replace(tzinfo=ZoneInfo(args.timezone))
+        end = datetime.fromisoformat(args.end_date).replace(tzinfo=ZoneInfo(args.timezone))
+    else:
+        start, end = date_window(args.days, datetime.now(ZoneInfo(args.timezone)))
     # 固定本轮窗口；跨午夜的长任务不会改变处理范围。
     print(json.dumps({'event':'start','start':start.isoformat(),'end':end.isoformat(),'write':True}),flush=True)
     with psycopg2.connect(host=os.environ['DB_HOLOGRES_HOST'], port=os.getenv('DB_HOLOGRES_PORT','80'),

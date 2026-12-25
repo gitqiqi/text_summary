@@ -160,3 +160,16 @@ tail -f logs/summary_daily_$(date +%F).log
 该脚本沿用原转写锁与参数，只有转写命令成功退出才执行总结。它不保证停止并行的历史转写任务，
 vLLM和转写仍共用GPU，应维持现有可用显存预算。不要同时保留原00:10任务以免重复转写。
 历史会话超过3天后不再自动重试；请从日志检查failed_chats及逐会话failed/boundary_skipped。
+
+## 历史兜底补跑
+
+后台补跑脚本 `scripts/run_backfill.sh` 默认从 `BACKFILL_START_DATE`（未设置时2026-01-01）
+开始，以3天一批补到今天零点；进度保存在 `.summary_backfill.state`，成功后才移动，
+失败会停止并保留当前日期，下一次从失败批次重试。它有独立锁，不与日常任务重复运行。
+按环境修改日期后启动：
+
+```bash
+BACKFILL_START_DATE=2026-09-01 nohup bash scripts/run_backfill.sh > logs/summary_backfill_launcher.log 2>&1 < /dev/null &
+```
+
+补跑任务与日常任务可能同时占用vLLM，建议错开启动；日常任务优先，补跑失败可稍后重试。

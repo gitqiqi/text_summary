@@ -11,3 +11,6 @@ analysis/
 .summary_sessions.lock
 
 .summary_daily.lock
+
+.summary_backfill.lock
+.summary_backfill.state
