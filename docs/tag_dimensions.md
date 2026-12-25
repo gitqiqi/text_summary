@@ -47,8 +47,7 @@
 
 这次没有按“健康”等关键词在客户端强制改写标签；否定、提问、历史情况仍需模型结合上下文理解。
 JSON Schema只保证格式、枚举和配对合法，不能保证语义正确。
-新增类别/事实类型均位于result_json，无需改表。默认summary_version为session-v4-education-boundaries，
-prompt_version为education-v4-boundaries；不要混合新旧版本直接计算趋势。
+新增类别/事实类型均位于result_json，无需改表。默认summary_version为session-v6-education-two-stage，prompt_version为education-v6-two-stage；统计时按版本筛选。
 
 ## 对照检查
 

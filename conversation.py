@@ -134,7 +134,7 @@ def build_context(key, messages, gap_minutes, *, employee_ids=None):
         timeline.append(f'[message_id={row["id"]} time={stamp} speaker={label} type={row["msg_type"]}]\n{text}')
         details.append(dict(source_message_id=row['id'],sender_id=sender,speaker_label=label,
                             msg_time=stamp,msg_type=row['msg_type'],text_status=status,text=text))
-    session_id = hashlib.sha256(json.dumps([key,messages[0]['id'],gap_minutes,'session-v1'],ensure_ascii=False).encode()).hexdigest()
+    session_id = hashlib.sha256(json.dumps([key,messages[0]['id'],gap_minutes,'session-group-v2-related-text'],ensure_ascii=False).encode()).hexdigest()
     digest = hashlib.sha256(json.dumps({'messages': details, 'speaker_roles': speaker_roles},ensure_ascii=False,sort_keys=True).encode()).hexdigest()
     return dict(session_id=session_id,conversation_key=key,input_hash=digest,
                 timeline='\n'.join(timeline),speaker_roles=speaker_roles,channels={k:'\n'.join(v) for k,v in channels.items()},
