@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def date_window(days, now):
     if days < 1:
         raise ValueError('回看天数必须大于0')
+    # 日常任务只处理已经结束的完整自然日，跳过今天不断变化的数据。
     end = now.replace(hour=0, minute=0, second=0, microsecond=0)
     return end - timedelta(days=days), end
 

@@ -131,7 +131,7 @@ python3 summarize.py examples/text.txt
 
 ## 近3天全量入库与日常调度
 
-`bash run_daily.sh` 会写数据库：默认按北京时间读取今天零点之前的3个完整自然日，
+`bash run_daily.sh` 会写数据库：默认按北京时间读取昨天及更早的3个完整自然日，跳过今天的数据，
 与call_to_text的LOOKBACK_DAYS=3自然日窗口一致（如服务器使用其他时区，应设置SUMMARY_TIMEZONE对齐）。
 遍历窗口内所有有语音、非空chat_md5的聊天对象，每个对象独立读取完整上下文并划分会话组，
 没有10组上限；单组推理失败继续，单聊天读取/写入失败继续其他聊天，最终失败数非零时退出码为1。
