@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from extraction import extract, classification_context
-from summarize import summarize, combine_stage_metadata
+from summarize import summarize, combine_stage_metadata, compact_result
 
 
 def empty_result():
@@ -15,6 +15,38 @@ def empty_result():
 
 
 class TwoStageTests(unittest.TestCase):
+    def test_duplicate_scenes_merge_without_losing_sources(self):
+        result = empty_result()
+        first = {'quote': '正确率偏低', 'speaker': '客户1', 'time_text': None}
+        second = {'quote': '正确率不到80%', 'speaker': '员工1', 'time_text': None}
+        result['scenarios'] = [
+            {'code': 'learning_feedback', 'state': 'mentioned', 'scope': '本机构', 'evidence': [first]},
+            {'code': 'learning_feedback', 'state': 'mentioned', 'scope': '本机构', 'evidence': [first, second]},
+            {'code': 'learning_feedback', 'state': 'inquired', 'scope': '本机构', 'evidence': [first]}]
+        compact_result(result)
+        self.assertEqual(len(result['scenarios']), 2)
+        self.assertEqual(result['scenarios'][0]['evidence'], [first, second])
+
+    def test_classifier_receives_actual_message_positions(self):
+        context = self.context()
+        context['timeline'] = ('[message_id=1 time=2026-12-20T04:37:06+00:00 speaker=员工1 type=text]\n'
+                               '如果不行可以退，不会多扣课时。\n'
+                               '[message_id=2 time=2026-12-20T05:02:06+00:00 speaker=客户1 type=text]\n'
+                               '眼睛没好，再观察几天。')
+        extracted = self.extracted()
+        located = classification_context(context, extracted)['extracted']['observations'][0]
+        self.assertEqual(located['source_positions'][0]['message_id'], 1)
+        self.assertEqual(located['source_positions'][0]['order'], 0)
+        self.assertNotIn('source_positions', extracted['observations'][0])
+
+    def test_concise_statement_preserves_original_evidence(self):
+        from extraction import authoritative_facts
+        extracted = self.extracted()
+        extracted['observations'][0]['statement'] = '若不行可退，不会多扣课时'
+        fact = authoritative_facts(extracted)[0]
+        self.assertEqual(fact['statement'], '若不行可退，不会多扣课时')
+        self.assertEqual(fact['evidence'][0]['quote'], extracted['observations'][0]['quote'])
+
     def context(self):
         return {'msg_type': 'conversation', 'speaker_sources': {
             '员工1': '如果不行可以退，不会多扣课时。离开课还有两周，再看看情况。',

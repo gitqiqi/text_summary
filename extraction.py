@@ -1,5 +1,6 @@
 """先提取原文事实与明确动作，不在这一步选择业务标签。"""
 import json
+import re
 from copy import deepcopy
 
 from client import chat
@@ -14,9 +15,10 @@ EXTRACTION_SCHEMA = {
                     'background', 'need', 'constraint', 'response', 'policy',
                     'suggestion', 'outcome', 'open_question']},
                 'speaker': {'type': 'string'},
+                'statement': {'type': 'string', 'minLength': 1},
                 'quote': {'type': 'string', 'minLength': 1},
             },
-            'required': ['kind', 'speaker', 'quote'], 'additionalProperties': False,
+            'required': ['kind', 'speaker', 'quote', 'statement'], 'additionalProperties': False,
         }},
         'actions': {'type': 'array', 'maxItems': 3, 'items': {
             'type': 'object',
@@ -83,18 +85,27 @@ def classification_context(context, extracted):
     for action in extracted['actions']:
         for evidence in action['evidence']:
             channels.setdefault(evidence['speaker'], []).append(evidence['quote'])
+    # 仅携带匹配到的原始消息位置，不把整段原文重复送入分类阶段。
+    located = deepcopy(extracted)
+    blocks = re.findall(r'\[message_id=(\d+) time=(\S+) speaker=(\S+) type=[^\]]+\]\n(.*?)(?=\n\[message_id=|\Z)',
+                        context.get('timeline', ''), re.S)
+    for observation in located['observations']:
+        observation['source_positions'] = [
+            {'message_id': int(mid), 'time': stamp, 'order': order}
+            for order, (mid, stamp, speaker, body) in enumerate(blocks)
+            if speaker == observation['speaker'] and observation['quote'] in body]
     return {
         'msg_type': context['msg_type'],
         'speaker_roles': context.get('speaker_roles', {}),
         'speaker_sources': {k: '\n'.join(dict.fromkeys(v)) for k, v in channels.items()},
-        'extracted': extracted,
+        'extracted': located,
     }
 
 
 def authoritative_facts(extracted):
     # 只保留原话与归属，不在分类阶段把“不会多扣”改成“不扣”。
     return [{'kind': observation['kind'],
-             'statement': observation['speaker'] + '：' + observation['quote'],
+             'statement': observation.get('statement') or observation['quote'],
              'evidence': [{'quote': observation['quote'], 'speaker': observation['speaker'], 'time_text': None}]}
             for observation in extracted['observations'][:4]]
 

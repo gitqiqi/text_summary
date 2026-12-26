@@ -9,6 +9,32 @@ from pathlib import Path
 from client import chat
 
 
+def compact_result(result):
+    """同一场景合并证据；其他列表只删除完全重复项，不臆测语义等价。"""
+    scenes = {}
+    for item in result.get('scenarios', []):
+        key = tuple(item.get(k) for k in ('code', 'state', 'scope'))
+        if key not in scenes:
+            scenes[key] = dict(item, evidence=[])
+        scenes[key]['evidence'].extend(item.get('evidence', []))
+    result['scenarios'] = list(scenes.values())
+    for field in ('scenarios', 'facts', 'action_items', 'learning_tags', 'need_tags', 'service_tags'):
+        unique = {}
+        for item in result.get(field, []):
+            evidence = {}
+            for entry in item.get('evidence', []):
+                key = (entry.get('speaker'), entry.get('quote'), entry.get('time_text'))
+                evidence.setdefault(key, entry)
+            item['evidence'] = list(evidence.values())
+            key = json.dumps(item, ensure_ascii=False, sort_keys=True)
+            unique.setdefault(key, item)
+        result[field] = list(unique.values())
+    for tag in result.get('learning_tags', []):
+        if tag.get('subject') in {'学生', '孩子', '客户', '家长', '老师', '员工'}:
+            tag['subject'] = None
+    return result
+
+
 EVIDENCE_SCHEMA = {
     'type': 'object',
     'properties': {'quote': {'type': 'string', 'minLength': 1},
@@ -73,6 +99,7 @@ def summarize(text, *, msg_type="voice", left_text="", right_text="", metadata=N
     if metadata is not None:
         metadata['prompt_hash'] = hashlib.sha256(prompt.encode()).hexdigest()
     result = json.loads(chat(prompt + '\n\n【本次结构化输入】\n' + json.dumps(context, ensure_ascii=False), json_mode=True, metadata=metadata, schema=OUTPUT_SCHEMA))
+    compact_result(result)
     validate_result(result, text, channels=channels)
     return result
 
@@ -111,6 +138,7 @@ summary只概括已提取事实，必须保留否定、条件和限定词，不�
             raise ValueError('分类输出必须是对象')
         result['facts'] = authoritative_facts(extracted)
         result['action_items'] = extracted['actions']
+        compact_result(result)
         validate_result(result, text, channels=channels)
         if len(extracted['observations']) > 4 and 'output_scope_limited' not in result['quality_flags']:
             result['quality_flags'].append('output_scope_limited')
