@@ -3,6 +3,26 @@ from datetime import datetime, timedelta, timezone
 from conversation import split_sessions,build_context
 
 class SessionTests(unittest.TestCase):
+    def test_acknowledgements_follow_previous_session_across_long_gap(self):
+        import json
+        for reply in ('OK', '好的', '好', '行', '好的，谢谢！', '嗯嗯', '收到'):
+            with self.subTest(reply=reply):
+                a = self.row(1, chat_md5='same-chat')
+                b = self.row(2, 1440, chat_md5='same-chat')
+                b.update(from_id='b', receive_id='a',
+                         content=json.dumps({'text': {'content': reply}}))
+                self.assertEqual(len(split_sessions([a, b])), 1)
+
+    def test_acknowledgement_does_not_hide_new_issue_or_mix_chats(self):
+        from conversation import is_acknowledgement
+        a = self.row(1, chat_md5='chat1')
+        b = self.row(2, 240, chat_md5='chat1')
+        b['content'] = '{"text":{"content":"好的，但是我要退款"}}'
+        self.assertFalse(is_acknowledgement(b))
+        self.assertEqual(len(split_sessions([a, b])), 2)
+        b.update(chat_md5='chat2', content='{"text":{"content":"好的"}}')
+        self.assertEqual(len(split_sessions([a, b])), 2)
+
     def row(self,i,minutes=0,**kwargs):
         return dict(id=i,from_id='a',receive_id='b',room_id=None,
             msg_time=datetime(2026,9,1,tzinfo=timezone.utc)+timedelta(minutes=minutes),

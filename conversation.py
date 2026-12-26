@@ -73,6 +73,15 @@ def _related_history(history, current):
     return False
 
 
+def is_acknowledgement(row):
+    """只识别整句确认，不能把“好的，但是想退款”误作附和。"""
+    value = re.sub(r'[\s，。！？,.!?、~～👍👌]+', '', _row_text(row)).casefold()
+    return value in {'ok', 'okay', '好', '好的', '好啊', '好呀', '好哒', '好嘞',
+                     '行', '行的', '可以', '可以的', '嗯', '嗯嗯', '是的', '对',
+                     '对的', '收到', '明白', '明白了', '知道了', '了解', '了解了',
+                     '谢谢', '好的谢谢', '好谢谢', 'ok谢谢', '收到谢谢'}
+
+
 def split_sessions(rows, gap_minutes=30, *, related_gap_minutes=180):
     if gap_minutes <= 0 or related_gap_minutes < gap_minutes:
         raise ValueError('会话间隔参数无效')
@@ -90,7 +99,10 @@ def split_sessions(rows, gap_minutes=30, *, related_gap_minutes=180):
             split = False
             if current:
                 gap = row['msg_time'] - current[-1]['msg_time']
-                if gap > timedelta(minutes=related_gap_minutes):
+                if is_acknowledgement(row):
+                    # 确认语归入同一聊天中最近的会话，不单独创建新段。
+                    split = False
+                elif gap > timedelta(minutes=related_gap_minutes):
                     # 长间隔不再单独决定拆分；同一 chat_md5 的前20条消息仍有主题承接时合并。
                     split = not _related_history(current, row)
                 elif gap > timedelta(minutes=gap_minutes) and not _related_text(current[-1], row):
