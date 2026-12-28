@@ -162,6 +162,16 @@ def participant_roles(messages, employee_ids):
     return roles
 
 
+def has_customer_content(messages, employee_ids):
+    """仅在数据库能明确识别客户时过滤；身份不明仍交给分析，避免漏判。"""
+    roles = participant_roles(messages, employee_ids)
+    if not roles or '未知' in roles.values():
+        return True
+    return any(roles.get(row.get('from_id')) == '客户'
+               and message_text(row)[1] in ('text', 'transcript')
+               and not is_acknowledgement(row) for row in messages)
+
+
 def build_context(key, messages, gap_minutes, *, employee_ids=None):
     roles = participant_roles(messages, employee_ids) if employee_ids is not None else {}
     senders = {}

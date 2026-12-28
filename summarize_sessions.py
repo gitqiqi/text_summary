@@ -13,7 +13,7 @@ import psycopg2
 from psycopg2 import sql
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
-from conversation import split_sessions, build_context, locate_evidence, message_text
+from conversation import split_sessions, build_context, locate_evidence, message_text, has_customer_content
 from summarize import summarize
 
 
@@ -111,7 +111,7 @@ def main():
                 cur.execute('SELECT DISTINCT user_id FROM book.we_user WHERE user_id=ANY(%s)', (participant_ids,))
                 employee_ids={row['user_id'] for row in cur.fetchall()}
             sessions=split_sessions(rows,a.gap_minutes)
-            processed=0;boundary_skipped=0;failed=0
+            processed=0;boundary_skipped=0;failed=0;inactive_skipped=0;unchanged_skipped=0
             for key,messages in sessions:
                 # 只处理目标范围内至少有一条可提取文字的消息的组。
                 if not any(a.start <= m['msg_time'] < a.end
@@ -122,6 +122,9 @@ def main():
                     boundary_skipped+=1
                     continue
                 context=build_context(key,messages,a.gap_minutes,employee_ids=employee_ids)
+                if os.getenv('SUMMARY_CUSTOMER_CONTENT_ONLY', '0') == '1' and not has_customer_content(messages, employee_ids):
+                    inactive_skipped += 1
+                    continue
                 base=dict(session_id=context['session_id'],summary_version=a.summary_version,
                     conversation_key=key,session_start=beijing_naive(messages[0]['msg_time']),
                     session_end=beijing_naive(messages[-1]['msg_time']),gap_minutes=a.gap_minutes,
@@ -132,6 +135,7 @@ def main():
                                 (context['session_id'],a.summary_version))
                     old=cur.fetchone()
                     if old and old['status']=='success' and old['input_hash']==context['input_hash']:
+                        unchanged_skipped += 1
                         continue
                 meta={}
                 try:
@@ -180,7 +184,9 @@ def main():
                     source_ids=[m['id'] for m in messages],speaker_roles=context['speaker_roles'],summary=result,usage={k:v for k,v in meta.items() if k not in ('request_params_json','usage_json')},written=a.write),ensure_ascii=False,default=str),flush=True)
                 processed+=1
                 if processed>=a.limit:break
-            print(json.dumps(dict(processed=processed,boundary_skipped=boundary_skipped,scanned_messages=len(rows),failed=failed)))
+            print(json.dumps(dict(processed=processed,boundary_skipped=boundary_skipped,
+                inactive_skipped=inactive_skipped,unchanged_skipped=unchanged_skipped,
+                scanned_messages=len(rows),failed=failed)))
             if failed:
                 raise RuntimeError(f'本轮有{failed}个会话失败，已继续其他会话；失败结果未保存')
     finally:

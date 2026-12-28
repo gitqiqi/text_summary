@@ -3,6 +3,17 @@ from datetime import datetime, timedelta, timezone
 from conversation import split_sessions,build_context
 
 class SessionTests(unittest.TestCase):
+    def test_customer_content_gate_keeps_questions_and_employee_answers(self):
+        from conversation import has_customer_content
+        employee = self.row(1)
+        self.assertFalse(has_customer_content([employee], {'a'}))
+        customer = self.row(2)
+        customer.update(from_id='b', receive_id='a', content='{"text":{"content":"好的"}}')
+        self.assertFalse(has_customer_content([employee, customer], {'a'}))
+        customer['content'] = '{"text":{"content":"孩子听不见声音"}}'
+        self.assertTrue(has_customer_content([employee, customer], {'a'}))
+        self.assertTrue(has_customer_content([employee], set()))
+
     def test_homework_followup_with_different_wording(self):
         import json
         a = self.row(1, chat_md5='chat1')

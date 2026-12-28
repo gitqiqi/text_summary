@@ -159,10 +159,13 @@ def single_schema():
     nullable = {'actor', 'due_text', 'condition', 'subject', 'knowledge_point', 'reported_by', 'time_scope'}
     for field, names in fields.items():
         item = deepcopy(GROUNDED_ITEM_SCHEMA)
+        # 时间由原始消息定位补齐，模型无需在每条证据里重复生成。
+        item['properties']['evidence']['items']['properties']['time_text'] = {'type': 'null'}
+        item['properties']['evidence']['maxItems'] = 1
         item['additionalProperties'] = False
         item['properties'].update({name: {'type': ['string', 'null'] if name in nullable else 'string'} for name in names})
         item['required'] = ['evidence', *names]
-        schema['properties'][field] = {'type': 'array', 'maxItems': 3 if field == 'action_items' else 6, 'items': item}
+        schema['properties'][field] = {'type': 'array', 'maxItems': 3 if field == 'action_items' else 4, 'items': item}
     return schema
 
 

@@ -191,3 +191,8 @@ SUMMARY_PIPELINE=single .venv/bin/python summarize_sessions.py \
 ```
 
 默认预览不写库。比较同一批消息的标签、摘要、`usage.duration_ms` 与 token 后再决定是否启用；单次调用不保证准确率或速度提升。生产启用可在 `.env` 配置 `SUMMARY_PIPELINE=single`，回退为 `two_stage`。旧成功记录仍会按 input_hash 跳过，不会因此全量重算；入库记录的 prompt_version 与 request_params_json 会标明单次流程。
+### 减少无效分析
+
+设置 `SUMMARY_CUSTOMER_CONTENT_ONLY=1`，跳过身份明确且只有员工通知或客户简单确认的会话；有实质客户发言时仍分析整组（包括员工回复），身份不明时保留分析。默认关闭，不删除旧记录；关闭可恢复覆盖。该筛选按本次读取的分组判断，不跨未读取的历史追溯客户问题。
+
+每轮日志包含 `inactive_skipped`、`unchanged_skipped` 和 `processed`，分别代表缺少实质客户发言、已成功且输入未变、实际处理数。单次模式每个列表最多4项（待办3项），每项优先1条证据，证据时间由程序匹配原文补齐。需要完整细粒度覆盖时请保留两阶段流程对比。
