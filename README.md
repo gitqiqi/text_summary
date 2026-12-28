@@ -196,3 +196,14 @@ SUMMARY_PIPELINE=single .venv/bin/python summarize_sessions.py \
 设置 `SUMMARY_CUSTOMER_CONTENT_ONLY=1`，跳过身份明确且只有员工通知或客户简单确认的会话；有实质客户发言时仍分析整组（包括员工回复），身份不明时保留分析。默认关闭，不删除旧记录；关闭可恢复覆盖。该筛选按本次读取的分组判断，不跨未读取的历史追溯客户问题。
 
 每轮日志包含 `inactive_skipped`、`unchanged_skipped` 和 `processed`，分别代表缺少实质客户发言、已成功且输入未变、实际处理数。单次模式每个列表最多4项（待办3项），每项优先1条证据，证据时间由程序匹配原文补齐。需要完整细粒度覆盖时请保留两阶段流程对比。
+### 精简消息ID模式测速
+
+`SUMMARY_PIPELINE=compact` 为实验模式：短摘要、标签和待办引用消息ID，由程序恢复原始消息全文证据、身份和时间；不生成独立facts（保持空数组）。消息ID存在不代表语义一定正确，仍需人工核对。默认流程不变，不改表。
+
+先暂停text_summary日常和历史任务（保留vLLM服务），在服务器执行：
+
+```bash
+.venv/bin/python scripts/benchmark_compact.py --limit 10 --output benchmark_compact_10.jsonl
+```
+
+脚本只读数据库，固定最近10组已入库消息，对每组交错运行single与compact，共20次请求，不入库；需要本地模型接口可用。输出文件已存在则拒绝覆盖。比较elapsed_ms、usage.completion_tokens与result质量；elapsed_ms不包含预先读取数据库耗时。历史duration_ms只作参考，正式对比以本次相同原文两模式为准。脚本持有会话锁以避免正式总结并行，其他GPU项目仍可能影响测速。

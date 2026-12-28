@@ -99,10 +99,13 @@ def summarize(text, *, msg_type="voice", left_text="", right_text="", metadata=N
     prompt = (prompt_dir / 'education_summary_v2.txt').read_text(encoding='utf-8')
     if msg_type == 'conversation':
         pipeline = os.getenv('SUMMARY_PIPELINE', 'two_stage')
+        if pipeline == 'compact':
+            from compact_summary import summarize_compact
+            return summarize_compact(context, prompt, metadata)
         if pipeline == 'single':
             return summarize_single(context, prompt, metadata)
         if pipeline != 'two_stage':
-            raise ValueError('SUMMARY_PIPELINE 必须为 single 或 two_stage')
+            raise ValueError('SUMMARY_PIPELINE 必须为 compact、single 或 two_stage')
         return summarize_conversation(context, text, channels, prompt, metadata)
     if metadata is not None:
         metadata['prompt_hash'] = hashlib.sha256(prompt.encode()).hexdigest()
