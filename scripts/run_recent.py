@@ -86,20 +86,23 @@ def run():
         conn.set_session(readonly=True)
         with conn.cursor() as cur:
             cur.execute("SET statement_timeout='120s'")
-            cur.execute("""SELECT chat_md5,
-                       min(id) AS anchor_id,
-                       max(msg_time) FILTER (WHERE from_id NOT IN
-                           (SELECT user_id FROM book.we_user)) AS last_customer_time,
-                       bool_or(from_id NOT IN (SELECT user_id FROM book.we_user)) AS has_customer_message
-                FROM book.we_chat_data
-                WHERE msg_time >= %s AND msg_time < %s
-                  AND msg_type NOT IN ('image','emoticon','file','video','location','card','system','revoke')
-                  AND coalesce(is_revoke,0)=0 AND coalesce(del_flag,0)=0
-                  AND chat_md5 IS NOT NULL AND btrim(chat_md5)<>''
-                GROUP BY chat_md5
+            cur.execute("""SELECT w.chat_md5,
+                       min(w.id) AS anchor_id,
+                       max(CASE WHEN e.user_id IS NULL AND w.from_id IS NOT NULL
+                                THEN w.msg_time END) AS last_customer_time,
+                       max(CASE WHEN e.user_id IS NULL AND w.from_id IS NOT NULL
+                                THEN 1 ELSE 0 END) AS has_customer_message
+                FROM book.we_chat_data w
+                LEFT JOIN (SELECT DISTINCT user_id FROM book.we_user WHERE user_id IS NOT NULL) e
+                  ON e.user_id=w.from_id
+                WHERE w.msg_time >= %s AND w.msg_time < %s
+                  AND w.msg_type NOT IN ('image','emoticon','file','video','location','card','system','revoke')
+                  AND coalesce(w.is_revoke,0)=0 AND coalesce(w.del_flag,0)=0
+                  AND w.chat_md5 IS NOT NULL AND btrim(w.chat_md5)<>''
+                GROUP BY w.chat_md5
                 ORDER BY has_customer_message DESC,
                          last_customer_time DESC NULLS LAST,
-                         min(msg_time),chat_md5""", (start,end))
+                         min(w.msg_time),w.chat_md5""", (start,end))
             anchors = [row[1] for row in cur.fetchall()]
     failed = 0
     for index, anchor in enumerate(anchors, 1):
@@ -124,5 +127,7 @@ if __name__ == '__main__':
     try:
         sys.exit(run())
     except Exception as exc:
-        print(f'近日期任务失败：{type(exc).__name__}',file=sys.stderr)
+        # 数据库诊断正文用于定位不支持的SQL；不输出连接参数。
+        detail = getattr(getattr(exc, 'diag', None), 'message_primary', None)
+        print(f'近日期任务失败：{type(exc).__name__}: {detail or "请检查连接、配置或子任务日志"}',file=sys.stderr)
         sys.exit(1)
