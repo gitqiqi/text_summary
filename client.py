@@ -3,7 +3,8 @@ import argparse
 import json
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from urllib.request import Request, urlopen
 
 
@@ -35,7 +36,7 @@ def chat(text, *, json_mode=False, metadata=None, schema=None):
     elif json_mode:
         payload['response_format'] = {'type': 'json_object'}
     meta = metadata if metadata is not None else {}
-    meta['started_at'] = datetime.now(timezone.utc).replace(tzinfo=None)
+    meta['started_at'] = datetime.now(ZoneInfo('Asia/Shanghai')).replace(tzinfo=None)
     # 完整 schema 仅发送给推理服务，不在每条运行记录中重复保存。
     params = {k: v for k, v in payload.items() if k not in ('messages', 'response_format')}
     if 'response_format' in payload:
@@ -45,7 +46,7 @@ def chat(text, *, json_mode=False, metadata=None, schema=None):
     try:
         result = request('/chat/completions', payload)
     finally:
-        meta['finished_at'] = datetime.now(timezone.utc).replace(tzinfo=None)
+        meta['finished_at'] = datetime.now(ZoneInfo('Asia/Shanghai')).replace(tzinfo=None)
         meta['duration_ms'] = int((time.monotonic() - started) * 1000)
     usage = result.get('usage') or {}
     meta.update(api_request_id=result.get('id'), response_model=result.get('model'),

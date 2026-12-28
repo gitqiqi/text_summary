@@ -5,7 +5,7 @@ import os
 import sys
 import uuid
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -22,8 +22,10 @@ def parse_time(value):
     return dt.replace(tzinfo=ZoneInfo('Asia/Shanghai')) if dt.tzinfo is None else dt
 
 
-def utc_naive(value):
-    return value.astimezone(timezone.utc).replace(tzinfo=None)
+def beijing_naive(value):
+    if value.tzinfo is None:
+        raise ValueError('时间缺少时区，无法安全转换为北京时间')
+    return value.astimezone(ZoneInfo('Asia/Shanghai')).replace(tzinfo=None)
 
 
 def upsert(cur, table, values, keys):
@@ -60,7 +62,7 @@ def main():
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("SET statement_timeout='120s'")
-            cur.execute("SET TIME ZONE 'UTC'")
+            cur.execute("SET TIME ZONE 'Asia/Shanghai'")
             extra_filter=''
             extra_params=[]
             if a.anchor_id is not None:
@@ -121,8 +123,8 @@ def main():
                     continue
                 context=build_context(key,messages,a.gap_minutes,employee_ids=employee_ids)
                 base=dict(session_id=context['session_id'],summary_version=a.summary_version,
-                    conversation_key=key,session_start=utc_naive(messages[0]['msg_time']),
-                    session_end=utc_naive(messages[-1]['msg_time']),gap_minutes=a.gap_minutes,
+                    conversation_key=key,session_start=beijing_naive(messages[0]['msg_time']),
+                    session_end=beijing_naive(messages[-1]['msg_time']),gap_minutes=a.gap_minutes,
                     message_count=len(messages),voice_count=sum(m['msg_type']=='voice' for m in messages),
                     missing_count=context['missing_count'],input_hash=context['input_hash'])
                 if a.write:
@@ -166,7 +168,7 @@ def main():
                         for detail in context['messages']:
                             detail=dict(detail)
                             detail['text_content']=detail.pop('text')
-                            detail['msg_time']=utc_naive(datetime.fromisoformat(detail['msg_time']))
+                            detail['msg_time']=beijing_naive(datetime.fromisoformat(detail['msg_time']))
                             upsert(cur,'chat_session_message',dict(detail,session_id=context['session_id'],summary_version=a.summary_version),
                                    ('session_id','summary_version','source_message_id'))
                         conn.commit()
