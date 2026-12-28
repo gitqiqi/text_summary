@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import uuid
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -188,7 +189,20 @@ if __name__=='__main__':
     try:
         import fcntl
         with open(Path(__file__).with_name('.summary_sessions.lock'),'a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            wait_seconds = float(os.getenv('SUMMARY_LOCK_WAIT_SECONDS', '0'))
+            deadline = time.monotonic() + max(0, wait_seconds)
+            announced = False
+            while True:
+                try:
+                    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError('其他会话任务正在运行；可设置 SUMMARY_LOCK_WAIT_SECONDS 等待，不要在外层重复 flock') from None
+                    if not announced:
+                        print('其他会话任务正在运行，等待执行锁……', file=sys.stderr, flush=True)
+                        announced = True
+                    time.sleep(min(1, max(0, deadline-time.monotonic())))
             main()
     except Exception as exc:
         print(f'会话处理停止：{type(exc).__name__}: {exc}',file=sys.stderr)
