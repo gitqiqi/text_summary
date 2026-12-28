@@ -15,6 +15,25 @@ def empty_result():
 
 
 class TwoStageTests(unittest.TestCase):
+    def test_single_schema_requires_action_and_disallows_extra_fields(self):
+        from summarize import single_schema
+        schema = single_schema()
+        for field in ('facts', 'action_items', 'learning_tags', 'service_tags'):
+            self.assertFalse(schema['properties'][field]['items']['additionalProperties'])
+        self.assertIn('action', schema['properties']['action_items']['items']['required'])
+
+    def test_single_actions_drop_completed_and_clear_invented_deadline(self):
+        from summarize import sanitize_single_actions
+        result = {'action_items': [
+            {'action': '申请优惠券', 'evidence': [{'quote': '我给您申请了一个'}]},
+            {'action': '找题', 'due_text': '后天', 'evidence': [{'quote': '我明天找找'}]},
+            {'action': '讲题', 'due_text': '明天上午', 'evidence': [{'quote': '明天上午帮我讲解'}]},
+            {'evidence': [{'quote': '看看'}]}]}
+        sanitize_single_actions(result)
+        self.assertEqual(len(result['action_items']), 2)
+        self.assertIsNone(result['action_items'][0]['due_text'])
+        self.assertEqual(result['action_items'][1]['due_text'], '明天上午')
+
     def test_single_pipeline_calls_model_once_without_duplicate_input(self):
         with patch.dict('os.environ', {'SUMMARY_PIPELINE': 'single'}), \
              patch('extraction.chat') as extraction_call, \

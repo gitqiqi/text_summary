@@ -5,6 +5,8 @@ import hashlib
 import sys
 import time
 import os
+import re
+from copy import deepcopy
 from pathlib import Path
 
 from client import chat
@@ -119,19 +121,64 @@ def summarize_single(context, prompt, metadata):
 根据原始消息时间顺序判断答复，先前通知不能当作后来问题的回答。
 保留否定、条件和限定词；期限仅来自该动作原文；执行者不明填null。
 只输出有依据的项目，同一场景合并、同一证据去重，每项优先一条最短充分引文。
+【易错边界，必须检查】
+“我给您申请了一个”表示已完成，不生成申请待办；“报名后试学两次，不合适退款”是政策，不生成试学待办。
+“老师明天有空帮我讲解”是客户请求老师执行，nature=requested，actor不能填客户；不能确认具体账号时actor=null。
+“我明天找找”是员工承诺，nature=committed，不是requested；不能补“客户同意不上课”等条件。
+“如果有不会的题可以发我”是条件性邀请，不代表存在不会的题，不能打not_understood或weak_point。
+“看了解析还不太懂”仅代表该题不理解，不概括为整体解题能力不足，不推断trend=unchanged。
+申请优惠券不是technical_support，没有合适服务标签就留空；“在APP提交”对象不明时不标报名缴费。
+due_text只写该动作证据中直接出现的期限；“客户未领券”不是期限。condition只写原文明示前置条件。
+只允许Schema字段，禁止evidence_list、evidence_type等重复字段。短回答“6”“没有”必须结合对应问题，证据补充必要问句。
 '''
     compact_context = {k: context[k] for k in ('msg_type', 'timeline', 'speaker_roles') if k in context}
     meta = metadata if metadata is not None else {}
     meta['prompt_hash'] = hashlib.sha256((prompt + rules).encode()).hexdigest()
     result = json.loads(chat(prompt + rules + '\n【本次结构化输入】\n'
                              + json.dumps(compact_context, ensure_ascii=False),
-                             schema=OUTPUT_SCHEMA, metadata=meta))
+                             schema=single_schema(), metadata=meta))
     params = json.loads(meta.get('request_params_json') or '{}')
     params['pipeline'] = 'single'
     meta['request_params_json'] = json.dumps(params, ensure_ascii=False)
+    sanitize_single_actions(result)
     compact_result(result)
     validate_result(result, context['timeline'], channels=context['speaker_sources'])
     return result
+
+
+def single_schema():
+    schema = deepcopy(OUTPUT_SCHEMA)
+    fields = {
+        'scenarios': ('code', 'state', 'scope'),
+        'facts': ('kind', 'statement'),
+        'action_items': ('nature', 'action', 'actor', 'due_text', 'condition'),
+        'learning_tags': ('category', 'tag', 'value', 'subject', 'knowledge_point', 'reported_by', 'time_scope', 'trend'),
+        'need_tags': ('category', 'description', 'reported_by'),
+        'service_tags': ('category', 'state', 'description'),
+    }
+    nullable = {'actor', 'due_text', 'condition', 'subject', 'knowledge_point', 'reported_by', 'time_scope'}
+    for field, names in fields.items():
+        item = deepcopy(GROUNDED_ITEM_SCHEMA)
+        item['additionalProperties'] = False
+        item['properties'].update({name: {'type': ['string', 'null'] if name in nullable else 'string'} for name in names})
+        item['required'] = ['evidence', *names]
+        schema['properties'][field] = {'type': 'array', 'maxItems': 3 if field == 'action_items' else 6, 'items': item}
+    return schema
+
+
+def sanitize_single_actions(result):
+    kept = []
+    for item in result.get('action_items', []):
+        if not isinstance(item.get('action'), str) or not item['action'].strip():
+            continue
+        quotes = [e.get('quote', '') for e in item.get('evidence', [])]
+        if quotes and all(re.search(r'我给您申请了|已经(?:申请|提交|完成)|已(?:申请|提交|完成)', q) for q in quotes):
+            continue
+        due = item.get('due_text')
+        if due and not any(due in q for q in quotes):
+            item['due_text'] = None
+        kept.append(item)
+    result['action_items'] = kept
 
 
 def summarize_conversation(context, text, channels, prompt, metadata):
