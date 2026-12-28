@@ -60,6 +60,25 @@ def _related_history(history, current):
     right = _row_text(current)
     if not right:
         return False
+    # 重复催交常用不同措辞，不能依赖整段中文完全相等。
+    homework = re.compile(r'作业|课后练习|练习题')
+    followup = re.compile(r'未提交|未交|没交|还没|完成|提交|做完|补交|催|提醒|下课后做')
+    def lessons(value):
+        return set(re.findall(r'第\s*([0-9一二三四五六七八九十百]+)\s*[讲课]', value))
+    if homework.search(right) and followup.search(right):
+        for previous in reversed(history[-20:]):
+            left = _row_text(previous)
+            if not homework.search(left) or not followup.search(left):
+                continue
+            # 只关联近期未完成作业，不把很久以前或已完成的作业重新打开。
+            if current['msg_time'] - previous['msg_time'] > timedelta(days=3):
+                continue
+            if re.search(r'已(?:经)?(?:提交|交了|完成)|作业交齐|作业完成了', left):
+                continue
+            left_lessons, right_lessons = lessons(left), lessons(right)
+            if left_lessons and right_lessons and left_lessons.isdisjoint(right_lessons):
+                return False
+            return True
     right_terms = {token for token in re.findall(r'[一二三四五六七八九十百千万\dA-Za-z]{2,}|[\u4e00-\u9fff]{2,}', right)
                    if token not in {'你好', '谢谢', '好的', '可以', '对的'} }
     if not right_terms:
@@ -105,7 +124,8 @@ def split_sessions(rows, gap_minutes=30, *, related_gap_minutes=180):
                 elif gap > timedelta(minutes=related_gap_minutes):
                     # 长间隔不再单独决定拆分；同一 chat_md5 的前20条消息仍有主题承接时合并。
                     split = not _related_history(current, row)
-                elif gap > timedelta(minutes=gap_minutes) and not _related_text(current[-1], row):
+                elif gap > timedelta(minutes=gap_minutes) and not (
+                        _related_text(current[-1], row) or _related_history(current, row)):
                     split = True
             if split:
                 sessions.append((key, current))

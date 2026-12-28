@@ -3,6 +3,27 @@ from datetime import datetime, timedelta, timezone
 from conversation import split_sessions,build_context
 
 class SessionTests(unittest.TestCase):
+    def test_homework_followup_with_different_wording(self):
+        import json
+        a = self.row(1, chat_md5='chat1')
+        b = self.row(2, 240, chat_md5='chat1')
+        a['content'] = json.dumps({'text': {'content': '第13讲课程作业还未提交，请抽15分钟完成'}})
+        b['content'] = json.dumps({'text': {'content': '作业提醒上线，本节课作业还没交，做完及时提交'}})
+        self.assertEqual(len(split_sessions([a, b])), 1)
+        b['content'] = json.dumps({'text': {'content': '第14讲作业还没交，做完及时提交'}})
+        self.assertEqual(len(split_sessions([a, b])), 2)
+
+    def test_old_or_completed_homework_does_not_reopen(self):
+        import json
+        a = self.row(1, chat_md5='chat1')
+        b = self.row(2, 240, chat_md5='chat1')
+        a['content'] = json.dumps({'text': {'content': '作业已经提交了'}})
+        b['content'] = json.dumps({'text': {'content': '本节课作业没交，请完成'}})
+        self.assertEqual(len(split_sessions([a, b])), 2)
+        a['content'] = json.dumps({'text': {'content': '作业还未提交'}})
+        b['msg_time'] = a['msg_time'] + timedelta(days=5)
+        self.assertEqual(len(split_sessions([a, b])), 2)
+
     def test_acknowledgements_follow_previous_session_across_long_gap(self):
         import json
         for reply in ('OK', '好的', '好', '行', '好的，谢谢！', '嗯嗯', '收到'):
