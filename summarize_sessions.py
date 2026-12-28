@@ -154,7 +154,9 @@ def main():
                         status='success',error_code=None,run_id=str(uuid.uuid4()),batch_id=batch,
                         model_name=os.getenv('LLM_MODEL','qwen3-8b'),model_id=os.getenv('LLM_MODEL_ID'),
                         model_revision=os.getenv('LLM_MODEL_REVISION'),quantization=os.getenv('LLM_QUANTIZATION'),
-                        serving_engine_version=os.getenv('LLM_ENGINE_VERSION'),prompt_version='education-v6-two-stage')
+                        serving_engine_version=os.getenv('LLM_ENGINE_VERSION'),
+                        prompt_version=('education-v7-single' if os.getenv('SUMMARY_PIPELINE') == 'single'
+                                        else 'education-v6-two-stage'))
                     conn.autocommit=False
                     try:
                         upsert(cur,'chat_session_summary',values,('session_id','summary_version'))

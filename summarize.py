@@ -4,6 +4,7 @@ import json
 import hashlib
 import sys
 import time
+import os
 from pathlib import Path
 
 from client import chat
@@ -95,12 +96,41 @@ def summarize(text, *, msg_type="voice", left_text="", right_text="", metadata=N
     prompt_dir = Path(__file__).parent / 'prompts'
     prompt = (prompt_dir / 'education_summary_v2.txt').read_text(encoding='utf-8')
     if msg_type == 'conversation':
+        pipeline = os.getenv('SUMMARY_PIPELINE', 'two_stage')
+        if pipeline == 'single':
+            return summarize_single(context, prompt, metadata)
+        if pipeline != 'two_stage':
+            raise ValueError('SUMMARY_PIPELINE 必须为 single 或 two_stage')
         return summarize_conversation(context, text, channels, prompt, metadata)
     if metadata is not None:
         metadata['prompt_hash'] = hashlib.sha256(prompt.encode()).hexdigest()
     result = json.loads(chat(prompt + '\n\n【本次结构化输入】\n' + json.dumps(context, ensure_ascii=False), json_mode=True, metadata=metadata, schema=OUTPUT_SCHEMA))
     compact_result(result)
     validate_result(result, text, channels=channels)
+    return result
+
+
+def summarize_single(context, prompt, metadata):
+    """实验快路径：原始时间线仅发送一次，不额外提取或重试。"""
+    rules = '''
+【本次为单次会话分析】
+直接根据timeline提取简短事实、明确动作与标签，不存在第一步extracted。
+事实和动作必须有原文依据，未提取到返回空数组。facts.statement简短概括，不重复说话人。
+根据原始消息时间顺序判断答复，先前通知不能当作后来问题的回答。
+保留否定、条件和限定词；期限仅来自该动作原文；执行者不明填null。
+只输出有依据的项目，同一场景合并、同一证据去重，每项优先一条最短充分引文。
+'''
+    compact_context = {k: context[k] for k in ('msg_type', 'timeline', 'speaker_roles') if k in context}
+    meta = metadata if metadata is not None else {}
+    meta['prompt_hash'] = hashlib.sha256((prompt + rules).encode()).hexdigest()
+    result = json.loads(chat(prompt + rules + '\n【本次结构化输入】\n'
+                             + json.dumps(compact_context, ensure_ascii=False),
+                             schema=OUTPUT_SCHEMA, metadata=meta))
+    params = json.loads(meta.get('request_params_json') or '{}')
+    params['pipeline'] = 'single'
+    meta['request_params_json'] = json.dumps(params, ensure_ascii=False)
+    compact_result(result)
+    validate_result(result, context['timeline'], channels=context['speaker_sources'])
     return result
 
 

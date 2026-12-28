@@ -180,3 +180,14 @@ BACKFILL_START_DATE=2026-09-01 nohup bash scripts/run_backfill.sh > logs/summary
 历史随后继续，因此让出粒度是一个聊天而不是整个3天批次。
 必须通过run_daily.sh启动日常任务以设置日常锁。直接手动运行summarize_sessions.py不受此调度保护。
 已启动的已启动的补跑进程不会热更新，需要等待结束或安全停止旧进程后再启动新版，进度沿用state。
+# 单次调用试跑
+
+默认保留两阶段流程。用 `SUMMARY_PIPELINE=single` 试验单次调用：只发送一次原始时间线，直接生成摘要、事实、动作和标签，仍执行去重、校验和证据定位。未增加并发，不改变模型服务配置。
+
+```bash
+SUMMARY_PIPELINE=single .venv/bin/python summarize_sessions.py \
+  --start 2026-12-20T00:00:00+08:00 --end 2026-12-21T00:00:00+08:00 \
+  --limit 10 > preview_single_10.jsonl
+```
+
+默认预览不写库。比较同一批消息的标签、摘要、`usage.duration_ms` 与 token 后再决定是否启用；单次调用不保证准确率或速度提升。生产启用可在 `.env` 配置 `SUMMARY_PIPELINE=single`，回退为 `two_stage`。旧成功记录仍会按 input_hash 跳过，不会因此全量重算；入库记录的 prompt_version 与 request_params_json 会标明单次流程。

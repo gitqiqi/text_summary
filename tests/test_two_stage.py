@@ -15,6 +15,18 @@ def empty_result():
 
 
 class TwoStageTests(unittest.TestCase):
+    def test_single_pipeline_calls_model_once_without_duplicate_input(self):
+        with patch.dict('os.environ', {'SUMMARY_PIPELINE': 'single'}), \
+             patch('extraction.chat') as extraction_call, \
+             patch('summarize.chat', return_value=json.dumps(empty_result())) as model_call:
+            summarize('唯一原始时间线', msg_type='conversation',
+                      speaker_sources={'客户1': '不应重复发送的声道文本'})
+        extraction_call.assert_not_called()
+        model_call.assert_called_once()
+        payload = model_call.call_args.args[0]
+        self.assertEqual(payload.count('唯一原始时间线'), 1)
+        self.assertNotIn('不应重复发送的声道文本', payload)
+
     def test_duplicate_scenes_merge_without_losing_sources(self):
         result = empty_result()
         first = {'quote': '正确率偏低', 'speaker': '客户1', 'time_text': None}
