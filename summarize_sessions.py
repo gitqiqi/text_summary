@@ -1,17 +1,18 @@
-"""从原始消息恢复会话上下文；默认预览，有语音的会话组才进入总结。"""
+"""从原始消息恢复会话上下文；默认预览，可提取文本的会话组进入总结。"""
 import argparse
 import json
 import os
 import sys
 import uuid
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import psycopg2
 from psycopg2 import sql
-from psycopg2.extras import RealDictCursor
+from psycopg2.extras import RealDictCursor, execute_values
 from dotenv import load_dotenv
 from conversation import split_sessions, build_context, locate_evidence, message_text, has_customer_content
 from summarize import summarize
@@ -35,7 +36,59 @@ def upsert(cur, table, values, keys):
         sql.SQL(',').join(sql.SQL('{}=EXCLUDED.{}').format(sql.Identifier(k),sql.Identifier(k)) for k in values if k not in keys)),list(values.values()))
 
 
-def main():
+def upsert_messages(cur, rows):
+    """同一事务内批量保存明细，避免每条消息一次数据库往返。"""
+    if not rows:
+        return
+    columns = list(rows[0])
+    keys = ('session_id', 'summary_version', 'source_message_id')
+    query = sql.SQL('INSERT INTO bi.chat_session_message ({}) VALUES %s ON CONFLICT ({}) DO UPDATE SET {}').format(
+        sql.SQL(',').join(map(sql.Identifier, columns)),
+        sql.SQL(',').join(map(sql.Identifier, keys)),
+        sql.SQL(',').join(sql.SQL('{}=EXCLUDED.{}').format(sql.Identifier(k), sql.Identifier(k))
+                          for k in columns if k not in keys))
+    execute_values(cur, query, [[row[k] for k in columns] for row in rows], page_size=200)
+
+
+def connect_db():
+    conn = psycopg2.connect(host=os.environ['DB_HOLOGRES_HOST'], port=os.getenv('DB_HOLOGRES_PORT', '80'),
+        user=os.environ['DB_HOLOGRES_USER'], password=os.environ['DB_HOLOGRES_PASSWORD'],
+        database=os.getenv('DB_HOLOGRES_DATABASE', 'db'), connect_timeout=20)
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SET statement_timeout='120s'")
+            cur.execute("SET TIME ZONE 'Asia/Shanghai'")
+    except Exception:
+        conn.close()
+        raise
+    return conn
+
+
+@contextmanager
+def session_lock():
+    import fcntl
+    with open(Path(__file__).with_name('.summary_sessions.lock'), 'a') as lock:
+        deadline = time.monotonic() + max(0, float(os.getenv('SUMMARY_LOCK_WAIT_SECONDS', '0')))
+        announced = False
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError('其他会话任务正在运行；可设置 SUMMARY_LOCK_WAIT_SECONDS 等待，不要在外层重复 flock') from None
+                if not announced:
+                    print('其他会话任务正在运行，等待执行锁……', file=sys.stderr, flush=True)
+                    announced = True
+                time.sleep(min(1, max(0, deadline-time.monotonic())))
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def main(argv=None, connection=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--start',required=True,type=parse_time)
     p.add_argument('--end',required=True,type=parse_time)
@@ -47,22 +100,24 @@ def main():
     p.add_argument('--write',action='store_true')
     p.add_argument('--continue-on-error',action='store_true',help='模型处理失败时记录并继续其他会话，最终以非零退出')
     p.add_argument('--summary-version',default='session-v6-education-two-stage')
-    a=p.parse_args()
+    a=p.parse_args(argv)
     if a.end<=a.start or min(a.gap_minutes,a.padding_hours,a.max_messages,a.limit)<=0:
         p.error('时间区间和数量参数必须有效')
     if a.padding_hours*60<=a.gap_minutes:
         p.error('上下文扩展范围必须大于分组间隔')
     load_dotenv(Path(__file__).with_name('.env'))
-    conn=psycopg2.connect(host=os.environ['DB_HOLOGRES_HOST'],port=os.getenv('DB_HOLOGRES_PORT','80'),
-        user=os.environ['DB_HOLOGRES_USER'],password=os.environ['DB_HOLOGRES_PASSWORD'],
-        database=os.getenv('DB_HOLOGRES_DATABASE','db'),connect_timeout=20)
-    conn.autocommit=True
+    task_started = time.monotonic()
+    read_started = task_started
+    read_seconds = model_seconds = write_seconds = 0.0
+    read_complete = False
+    processed = failed = inactive_skipped = unchanged_skipped = boundary_skipped = 0
+    rows = []
+    owns_connection = connection is None
+    conn = connection if connection is not None else connect_db()
     start=a.start-timedelta(hours=a.padding_hours);end=a.end+timedelta(hours=a.padding_hours)
     batch=str(uuid.uuid4())
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute("SET statement_timeout='120s'")
-            cur.execute("SET TIME ZONE 'Asia/Shanghai'")
             extra_filter=''
             extra_params=[]
             if a.anchor_id is not None:
@@ -110,6 +165,8 @@ def main():
             if participant_ids:
                 cur.execute('SELECT DISTINCT user_id FROM book.we_user WHERE user_id=ANY(%s)', (participant_ids,))
                 employee_ids={row['user_id'] for row in cur.fetchall()}
+            read_seconds += time.monotonic() - read_started
+            read_complete = True
             sessions=split_sessions(rows,a.gap_minutes)
             processed=0;boundary_skipped=0;failed=0;inactive_skipped=0;unchanged_skipped=0
             for key,messages in sessions:
@@ -131,15 +188,21 @@ def main():
                     message_count=len(messages),voice_count=sum(m['msg_type']=='voice' for m in messages),
                     missing_count=context['missing_count'],input_hash=context['input_hash'])
                 if a.write:
+                    lookup_started = time.monotonic()
                     cur.execute('SELECT input_hash,status FROM bi.chat_session_summary WHERE session_id=%s AND summary_version=%s',
                                 (context['session_id'],a.summary_version))
                     old=cur.fetchone()
+                    read_seconds += time.monotonic() - lookup_started
                     if old and old['status']=='success' and old['input_hash']==context['input_hash']:
                         unchanged_skipped += 1
                         continue
                 meta={}
                 try:
-                    result=summarize(context['timeline'],msg_type='conversation',speaker_sources=context['channels'],speaker_roles=context['speaker_roles'],metadata=meta)
+                    model_started = time.monotonic()
+                    try:
+                        result=summarize(context['timeline'],msg_type='conversation',speaker_sources=context['channels'],speaker_roles=context['speaker_roles'],metadata=meta)
+                    finally:
+                        model_seconds += time.monotonic() - model_started
                     if '未知' in context['speaker_roles'].values():
                         result['quality_flags']=list(dict.fromkeys(result['quality_flags']+['role_uncertain']))
                     # 身份映射由程序附加，随 result_json 持久化，不让模型改写。
@@ -157,6 +220,7 @@ def main():
                     # 本轮不覆盖旧成功结果。
                     raise RuntimeError(f'session={context["session_id"]} {type(exc).__name__}: {str(exc) if isinstance(exc,ValueError) else "接口调用失败"}') from None
                 if a.write:
+                    write_started = time.monotonic()
                     values=dict(base,**meta,summary_text=result['summary'],result_json=json.dumps(result,ensure_ascii=False),
                         status='success',error_code=None,run_id=str(uuid.uuid4()),batch_id=batch,
                         model_name=os.getenv('LLM_MODEL','qwen3-8b'),model_id=os.getenv('LLM_MODEL_ID'),
@@ -169,17 +233,19 @@ def main():
                         upsert(cur,'chat_session_summary',values,('session_id','summary_version'))
                         cur.execute('DELETE FROM bi.chat_session_message WHERE session_id=%s AND summary_version=%s',
                                     (context['session_id'],a.summary_version))
+                        details = []
                         for detail in context['messages']:
                             detail=dict(detail)
                             detail['text_content']=detail.pop('text')
                             detail['msg_time']=beijing_naive(datetime.fromisoformat(detail['msg_time']))
-                            upsert(cur,'chat_session_message',dict(detail,session_id=context['session_id'],summary_version=a.summary_version),
-                                   ('session_id','summary_version','source_message_id'))
+                            details.append(dict(detail,session_id=context['session_id'],summary_version=a.summary_version))
+                        upsert_messages(cur, details)
                         conn.commit()
                     except Exception:
                         conn.rollback();raise
                     finally:
                         conn.autocommit=True
+                        write_seconds += time.monotonic() - write_started
                 print(json.dumps(dict(session_id=context['session_id'],message_count=len(messages),missing_count=context['missing_count'],
                     source_ids=[m['id'] for m in messages],speaker_roles=context['speaker_roles'],summary=result,usage={k:v for k,v in meta.items() if k not in ('request_params_json','usage_json')},written=a.write),ensure_ascii=False,default=str),flush=True)
                 processed+=1
@@ -190,27 +256,23 @@ def main():
             if failed:
                 raise RuntimeError(f'本轮有{failed}个会话失败，已继续其他会话；失败结果未保存')
     finally:
-        conn.close()
+        if not read_complete:
+            read_seconds += time.monotonic() - read_started
+        total_seconds = time.monotonic() - task_started
+        print(json.dumps(dict(event='performance', anchor_id=a.anchor_id,
+            read_ms=round(read_seconds*1000), model_ms=round(model_seconds*1000),
+            write_ms=round(write_seconds*1000),
+            other_ms=round(max(0, total_seconds-read_seconds-model_seconds-write_seconds)*1000),
+            total_ms=round(total_seconds*1000), processed=processed, failed=failed,
+            inactive_skipped=inactive_skipped, unchanged_skipped=unchanged_skipped,
+            scanned_messages=len(rows))), file=sys.stderr, flush=True)
+        if owns_connection:
+            conn.close()
 
 
 if __name__=='__main__':
     try:
-        import fcntl
-        with open(Path(__file__).with_name('.summary_sessions.lock'),'a') as lock:
-            wait_seconds = float(os.getenv('SUMMARY_LOCK_WAIT_SECONDS', '0'))
-            deadline = time.monotonic() + max(0, wait_seconds)
-            announced = False
-            while True:
-                try:
-                    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError('其他会话任务正在运行；可设置 SUMMARY_LOCK_WAIT_SECONDS 等待，不要在外层重复 flock') from None
-                    if not announced:
-                        print('其他会话任务正在运行，等待执行锁……', file=sys.stderr, flush=True)
-                        announced = True
-                    time.sleep(min(1, max(0, deadline-time.monotonic())))
+        with session_lock():
             main()
     except Exception as exc:
         print(f'会话处理停止：{type(exc).__name__}: {exc}',file=sys.stderr)

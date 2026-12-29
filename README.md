@@ -207,3 +207,22 @@ SUMMARY_PIPELINE=single .venv/bin/python summarize_sessions.py \
 ```
 
 脚本只读数据库，固定最近10组已入库消息，对每组交错运行single与compact，共20次请求，不入库；需要本地模型接口可用。输出文件已存在则拒绝覆盖。比较elapsed_ms、usage.completion_tokens与result质量；elapsed_ms不包含预先读取数据库耗时。历史duration_ms只作参考，正式对比以本次相同原文两模式为准。脚本持有会话锁以避免正式总结并行，其他GPU项目仍可能影响测速。
+
+
+### 数据库开销与性能日志
+
+日常和历史任务现在复用 Python 进程、数据库连接；每个聊天仍独立获取执行锁，历史任务继续让日常任务优先。明细每批最多 200 条写入，汇总、删除旧明细、全部明细写入仍在同一个事务内，任何一批失败都会回滚。
+
+日志新增以下事件（无需改表）：
+
+- `candidate_scan`：首次筛选候选聊天的耗时。
+- `performance`：每个聊天的 `read_ms`（读库）、`model_ms`（总结流程，含失败调用）、`write_ms`（写入及提交/回滚）、`other_ms`（上下文准备及其他开销）、`total_ms`；同时记录成功、失败、未变化和无客户内容的跳过数量。该事件写入 stderr，不混入预览 JSONL。
+- `chat_done`：外层总耗时 `elapsed_ms`、等待锁 `wait_ms`、新建连接 `connect_ms`。外层时间包含上述阶段；不要把 `elapsed_ms` 与 `total_ms` 重复相加。
+
+查看日志：
+
+```bash
+grep -E '"event": "(candidate_scan|performance|chat_done|chat_failed)"' "logs/summary_daily_$(date +%F).log" | tail -n 30
+```
+
+`model_ms` 包含程序的总结处理，不等于纯 GPU 计算时间。该优化不改变提示词、分组及时间字段写入方式；实际提速以服务器日志为准。

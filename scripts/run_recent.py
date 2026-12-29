@@ -1,8 +1,7 @@
-"""遍历近N个完整自然日的所有有语音聊天，逐聊天入库；不限制会话总数。"""
+"""遍历近N个完整自然日的候选聊天，逐聊天入库；不限制会话总数。"""
 import argparse
 import json
 import os
-import subprocess
 import sys
 import time
 import fcntl
@@ -12,6 +11,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 
 def date_window(days, now):
@@ -80,6 +81,7 @@ def run():
         start, end = date_window(args.days, datetime.now(ZoneInfo(args.timezone)))
     # 固定本轮窗口；跨午夜的长任务不会改变处理范围。
     print(json.dumps({'event':'start','start':start.isoformat(),'end':end.isoformat(),'write':True}),flush=True)
+    scan_started = time.monotonic()
     with psycopg2.connect(host=os.environ['DB_HOLOGRES_HOST'], port=os.getenv('DB_HOLOGRES_PORT','80'),
                          user=os.environ['DB_HOLOGRES_USER'], password=os.environ['DB_HOLOGRES_PASSWORD'],
                          database=os.getenv('DB_HOLOGRES_DATABASE','db'),connect_timeout=20) as conn:
@@ -104,21 +106,49 @@ def run():
                          last_customer_time DESC NULLS LAST,
                          min(w.msg_time),w.chat_md5""", (start,end))
             anchors = [row[1] for row in cur.fetchall()]
+    conn.close()
+    print(json.dumps({'event':'candidate_scan','chats':len(anchors),
+        'elapsed_ms':round((time.monotonic()-scan_started)*1000)}), flush=True)
+    from summarize_sessions import main as summarize_chat, connect_db, session_lock
     failed = 0
-    for index, anchor in enumerate(anchors, 1):
-        print(json.dumps({'event':'chat_start','index':index,'total':len(anchors),'anchor_id':anchor}),flush=True)
-        # 一个chat_md5一个子任务，内存上限按聊天而非全库；已入库且input_hash未变会跳过。
-        command = [sys.executable, str(ROOT / 'summarize_sessions.py'),
-                   '--start', start.isoformat(), '--end', end.isoformat(),
-                   '--anchor-id', str(anchor), '--limit', str(2**63-1),
-                   '--max-messages', os.getenv('SUMMARY_MAX_MESSAGES','20000'),
-                   '--padding-hours', os.getenv('SUMMARY_PADDING_HOURS','24'),
-                   '--write', '--continue-on-error']
-        with model_turn(ROOT, background=args.background):
-            result = subprocess.run(command, cwd=ROOT)
-        if result.returncode:
-            failed += 1
-            print(json.dumps({'event':'chat_failed','anchor_id':anchor,'exit_code':result.returncode}),flush=True)
+    worker_conn = None
+    try:
+        for index, anchor in enumerate(anchors, 1):
+            print(json.dumps({'event':'chat_start','index':index,'total':len(anchors),'anchor_id':anchor}),flush=True)
+            # 复用进程和数据库连接；仍逐聊天加锁，历史任务每个聊天后让出。
+            command = [
+                       '--start', start.isoformat(), '--end', end.isoformat(),
+                       '--anchor-id', str(anchor), '--limit', str(2**63-1),
+                       '--max-messages', os.getenv('SUMMARY_MAX_MESSAGES','20000'),
+                       '--padding-hours', os.getenv('SUMMARY_PADDING_HOURS','24'),
+                       '--write', '--continue-on-error']
+            chat_started = time.monotonic()
+            try:
+                with model_turn(ROOT, background=args.background), session_lock():
+                    acquired = time.monotonic()
+                    connect_ms = 0
+                    if worker_conn is None or worker_conn.closed:
+                        connect_started = time.monotonic()
+                        worker_conn = connect_db()
+                        connect_ms = round((time.monotonic()-connect_started)*1000)
+                    summarize_chat(command, connection=worker_conn)
+                print(json.dumps({'event':'chat_done','anchor_id':anchor,
+                    'wait_ms':round((acquired-chat_started)*1000), 'connect_ms':connect_ms,
+                    'elapsed_ms':round((time.monotonic()-chat_started)*1000)}), flush=True)
+            except Exception as exc:
+                detail = getattr(getattr(exc, 'diag', None), 'message_primary', None)
+                failed += 1
+                print(json.dumps({'event':'chat_failed','anchor_id':anchor,
+                    'error_type':type(exc).__name__,
+                    'error':detail or (str(exc) if isinstance(exc, (ValueError, RuntimeError)) else '请检查连接或会话日志'),
+                    'elapsed_ms':round((time.monotonic()-chat_started)*1000)}), flush=True)
+                # 错误后丢弃连接，下个聊天重新建立；不自动重跑，避免重复模型调用。
+                if worker_conn is not None:
+                    worker_conn.close()
+                    worker_conn = None
+    finally:
+        if worker_conn is not None:
+            worker_conn.close()
     print(json.dumps({'event':'finished','chats':len(anchors),'failed_chats':failed}),flush=True)
     return 1 if failed else 0
 
