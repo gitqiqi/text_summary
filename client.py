@@ -8,6 +8,10 @@ from zoneinfo import ZoneInfo
 from urllib.request import Request, urlopen
 
 
+class OutputLengthError(ValueError):
+    """输出被服务端截断，不能作为完整JSON保存。"""
+
+
 def request(path, payload=None):
     base = os.getenv('LLM_BASE_URL', 'http://127.0.0.1:18000/v1').rstrip('/')
     headers = {'Content-Type': 'application/json'}
@@ -20,8 +24,8 @@ def request(path, payload=None):
         return json.load(response)
 
 
-def chat(text, *, json_mode=False, metadata=None, schema=None):
-    max_tokens = int(os.getenv('LLM_MAX_TOKENS', '6144'))
+def chat(text, *, json_mode=False, metadata=None, schema=None, max_tokens=None):
+    max_tokens = int(os.getenv('LLM_MAX_TOKENS', '6144')) if max_tokens is None else int(max_tokens)
     if max_tokens <= 0:
         raise ValueError('LLM_MAX_TOKENS 必须为正整数')
     payload = {
@@ -59,7 +63,7 @@ def chat(text, *, json_mode=False, metadata=None, schema=None):
     meta['finish_reason'] = choice['finish_reason']
     if choice['finish_reason'] != 'stop':
         if choice['finish_reason'] == 'length':
-            raise ValueError(f'输出达到长度上限，JSON 可能不完整，未保存；'
+            raise OutputLengthError(f'输出达到长度上限，JSON 可能不完整，未保存；'
                              f'本次 max_tokens={max_tokens}，completion_tokens={meta["completion_tokens"]}。'
                              '可提高 LLM_MAX_TOKENS（须与输入合计不超过模型上下文上限），或缩小会话范围')
         raise ValueError(f"响应未正常完成：{choice['finish_reason']}")

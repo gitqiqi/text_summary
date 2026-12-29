@@ -111,6 +111,8 @@ def run():
         'elapsed_ms':round((time.monotonic()-scan_started)*1000)}), flush=True)
     from summarize_sessions import main as summarize_chat, connect_db, session_lock
     failed = 0
+    from retry_queue import load_pending
+    pending = load_pending()
     worker_conn = None
     try:
         for index, anchor in enumerate(anchors, 1):
@@ -131,7 +133,7 @@ def run():
                         connect_started = time.monotonic()
                         worker_conn = connect_db()
                         connect_ms = round((time.monotonic()-connect_started)*1000)
-                    summarize_chat(command, connection=worker_conn)
+                    summarize_chat(command, connection=worker_conn, failure_state=pending)
                 print(json.dumps({'event':'chat_done','anchor_id':anchor,
                     'wait_ms':round((acquired-chat_started)*1000), 'connect_ms':connect_ms,
                     'elapsed_ms':round((time.monotonic()-chat_started)*1000)}), flush=True)

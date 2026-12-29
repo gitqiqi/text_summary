@@ -16,6 +16,7 @@ from psycopg2.extras import RealDictCursor, execute_values
 from dotenv import load_dotenv
 from conversation import split_sessions, build_context, locate_evidence, message_text, has_customer_content
 from summarize import summarize
+from retry_queue import load_pending, deferred, record_failure, record_success
 
 
 def parse_time(value):
@@ -88,7 +89,7 @@ def session_lock():
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def main(argv=None, connection=None):
+def main(argv=None, connection=None, failure_state=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--start',required=True,type=parse_time)
     p.add_argument('--end',required=True,type=parse_time)
@@ -98,6 +99,7 @@ def main(argv=None, connection=None):
     p.add_argument('--limit',type=int,default=10)
     p.add_argument('--anchor-id',type=int,help='只处理该消息所属私聊/群聊，首次验证推荐使用')
     p.add_argument('--write',action='store_true')
+    p.add_argument('--retry-failed', action='store_true', help='忽略长度超限失败的冷却期，手动补跑')
     p.add_argument('--continue-on-error',action='store_true',help='模型处理失败时记录并继续其他会话，最终以非零退出')
     p.add_argument('--summary-version',default='session-v6-education-two-stage')
     a=p.parse_args(argv)
@@ -112,6 +114,8 @@ def main(argv=None, connection=None):
     read_complete = False
     processed = failed = inactive_skipped = unchanged_skipped = boundary_skipped = 0
     rows = []
+    retry_deferred = 0
+    pending = failure_state if failure_state is not None else (load_pending() if a.write else {})
     owns_connection = connection is None
     conn = connection if connection is not None else connect_db()
     start=a.start-timedelta(hours=a.padding_hours);end=a.end+timedelta(hours=a.padding_hours)
@@ -196,6 +200,9 @@ def main(argv=None, connection=None):
                     if old and old['status']=='success' and old['input_hash']==context['input_hash']:
                         unchanged_skipped += 1
                         continue
+                if a.write and not a.retry_failed and deferred(pending, context['session_id'], context['input_hash']):
+                    retry_deferred += 1
+                    continue
                 meta={}
                 try:
                     model_started = time.monotonic()
@@ -211,11 +218,25 @@ def main(argv=None, connection=None):
                     if context['missing_count']:
                         result['quality_flags']=list(dict.fromkeys(result['quality_flags']+['unparsed_messages']))
                 except Exception as exc:
+                    failed += 1
+                    queue_saved = False
+                    if a.write:
+                        try:
+                            record_failure(pending, session_id=context['session_id'], input_hash=context['input_hash'],
+                                anchor_id=a.anchor_id, start=a.start, end=a.end, meta=meta, error_type=type(exc).__name__)
+                            queue_saved = True
+                        except OSError:
+                            print(json.dumps({'event':'retry_queue_write_failed','session_id':context['session_id']}),
+                                  file=sys.stderr, flush=True)
+                    print(json.dumps({'session_id':context['session_id'], 'status':'failed',
+                          'error_type':type(exc).__name__,
+                          'error':str(exc) if isinstance(exc,ValueError) else '接口调用失败',
+                          'duration_ms':meta.get('duration_ms'), 'finish_reason':meta.get('finish_reason'),
+                          'prompt_tokens':meta.get('prompt_tokens'), 'completion_tokens':meta.get('completion_tokens'),
+                          'total_tokens':meta.get('total_tokens'), 'queued_for_retry':queue_saved,
+                          'request_params':json.loads(meta.get('request_params_json') or '{}'),
+                          'attempt_usage':json.loads(meta.get('usage_json') or '{}')},ensure_ascii=False),flush=True)
                     if a.continue_on_error:
-                        failed+=1
-                        print(json.dumps({'session_id':context['session_id'], 'status':'failed',
-                              'error_type':type(exc).__name__,
-                              'error':str(exc) if isinstance(exc,ValueError) else '接口调用失败'},ensure_ascii=False),flush=True)
                         continue
                     # 本轮不覆盖旧成功结果。
                     raise RuntimeError(f'session={context["session_id"]} {type(exc).__name__}: {str(exc) if isinstance(exc,ValueError) else "接口调用失败"}') from None
@@ -246,13 +267,18 @@ def main(argv=None, connection=None):
                     finally:
                         conn.autocommit=True
                         write_seconds += time.monotonic() - write_started
+                    try:
+                        record_success(pending, context['session_id'], context['input_hash'])
+                    except OSError:
+                        print(json.dumps({'event':'retry_queue_write_failed','session_id':context['session_id']}),
+                              file=sys.stderr, flush=True)
                 print(json.dumps(dict(session_id=context['session_id'],message_count=len(messages),missing_count=context['missing_count'],
                     source_ids=[m['id'] for m in messages],speaker_roles=context['speaker_roles'],summary=result,usage={k:v for k,v in meta.items() if k not in ('request_params_json','usage_json')},written=a.write),ensure_ascii=False,default=str),flush=True)
                 processed+=1
                 if processed>=a.limit:break
             print(json.dumps(dict(processed=processed,boundary_skipped=boundary_skipped,
                 inactive_skipped=inactive_skipped,unchanged_skipped=unchanged_skipped,
-                scanned_messages=len(rows),failed=failed)))
+                scanned_messages=len(rows),failed=failed,retry_deferred=retry_deferred)))
             if failed:
                 raise RuntimeError(f'本轮有{failed}个会话失败，已继续其他会话；失败结果未保存')
     finally:
@@ -265,7 +291,7 @@ def main(argv=None, connection=None):
             other_ms=round(max(0, total_seconds-read_seconds-model_seconds-write_seconds)*1000),
             total_ms=round(total_seconds*1000), processed=processed, failed=failed,
             inactive_skipped=inactive_skipped, unchanged_skipped=unchanged_skipped,
-            scanned_messages=len(rows))), file=sys.stderr, flush=True)
+            scanned_messages=len(rows),retry_deferred=retry_deferred)), file=sys.stderr, flush=True)
         if owns_connection:
             conn.close()
 

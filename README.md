@@ -226,3 +226,26 @@ grep -E '"event": "(candidate_scan|performance|chat_done|chat_failed)"' "logs/su
 ```
 
 `model_ms` 包含程序的总结处理，不等于纯 GPU 计算时间。该优化不改变提示词、分组及时间字段写入方式；实际提速以服务器日志为准。
+
+
+### 精简模式长度超限与补跑
+
+精简模式独立使用 `COMPACT_MAX_TOKENS=2048`，不受通用 `LLM_MAX_TOKENS` 覆盖；非精简模式继续使用原额度。Schema 限制摘要和字符串长度，消息原文保持完整。仅当服务端返回 `finish_reason=length`，才以更少字段、`COMPACT_FALLBACK_MAX_TOKENS=1024`（不超过首轮额度）降级重试一次。降级保留摘要、最多两个场景和两个学习标签，其他业务数组为空，并标记 `output_scope_limited`，这些空数组不能解读为“原文没有相关信息”。输出仍被截断就停止该组，绝不把截断 JSON 入库。
+
+两次调用的 token 和耗时合计写入运行信息，分次用量在 `usage_json` 中保留。失败日志也输出耗时、finish_reason 和分次用量；网络/解析/校验错误不会触发长度降级。
+
+写入模式失败会追加到本地 `logs/summary_retry.jsonl`（可用 `SUMMARY_RETRY_FILE` 改路径），记录会话ID、输入哈希、查询窗口、anchor 和失败用量，不保存原文。两次都长度超限的相同输入默认冷却24小时（`SUMMARY_FAILURE_COOLDOWN_HOURS`），期间计为 `retry_deferred`，变更后的输入不受旧失败影响。补跑成功会在队列追加 resolved 状态。冷却只避免短时间反复占用模型，不代表永久放弃；本地队列须保留。
+
+列出最多10个待补跑聊天对象（不调用模型、不写库）：
+
+```bash
+.venv/bin/python scripts/retry_failed.py --limit 10
+```
+
+手动补跑（忽略冷却，仍使用有界重试；等待日常任务结束后执行）：
+
+```bash
+.venv/bin/python scripts/retry_failed.py --limit 10 --write
+```
+
+直接指定原聊天窗口也可用 `summarize_sessions.py ... --write --retry-failed`。补跑以聊天为单位，成功且输入未变的已入库会话会跳过。没有另外自动启动补跑守护进程；24小时后常规任务仍可重试，已经离开常规回看窗口的失败由上述命令补跑。

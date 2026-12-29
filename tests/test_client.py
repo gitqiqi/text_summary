@@ -79,3 +79,14 @@ class ClientTests(unittest.TestCase):
         with patch('client.request', return_value=response):
             with self.assertRaisesRegex(ValueError, 'max_tokens=6144'):
                 client.chat('测试')
+
+    @patch.dict('os.environ', {'LLM_MAX_TOKENS':'6144'})
+    def test_per_request_budget_does_not_change_global_setting(self):
+        import os
+        response = {'choices':[{'finish_reason':'stop','message':{'content':'{}'}}]}
+        with patch('client.request', return_value=response) as send:
+            client.chat('compact', max_tokens=2048)
+            self.assertEqual(send.call_args.args[1]['max_tokens'], 2048)
+            client.chat('single')
+            self.assertEqual(send.call_args.args[1]['max_tokens'], 6144)
+        self.assertEqual(os.environ['LLM_MAX_TOKENS'], '6144')

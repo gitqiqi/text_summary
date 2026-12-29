@@ -9,7 +9,7 @@ import summarize_sessions as worker
 
 
 class SessionIOTests(unittest.TestCase):
-    def invoke(self, batch_error=None, old=None):
+    def invoke(self, batch_error=None, old=None, model_error=None):
         conn = MagicMock()
         cur = conn.cursor.return_value.__enter__.return_value
         row = dict(id=1, chat_md5='chat1', room_id=None, from_id='staff', receive_id='customer',
@@ -24,6 +24,8 @@ class SessionIOTests(unittest.TestCase):
              patch.object(worker, 'upsert_messages', side_effect=batch_error) as batch_write, \
              patch.object(worker, 'summarize', return_value={'summary': '咨询作业', 'quality_flags': []}) as model, \
              redirect_stdout(io.StringIO()), redirect_stderr(logs):
+            if model_error is not None:
+                model.side_effect = model_error
             error = None
             try:
                 worker.main(['--start','2026-12-20','--end','2026-12-21','--anchor-id','1','--write'],
@@ -54,6 +56,28 @@ class SessionIOTests(unittest.TestCase):
         self.assertTrue(conn.autocommit)
         conn.close.assert_not_called()
         self.assertEqual(perf['processed'], 0)
+
+    def test_model_failure_is_queued_without_writing_success(self):
+        from client import OutputLengthError
+        def fail(*args, **kwargs):
+            kwargs['metadata'].update(duration_ms=9000, finish_reason='length', completion_tokens=3072)
+            raise OutputLengthError('truncated twice')
+        with patch.object(worker, 'record_failure') as queue:
+            conn, summary, batch, model, error, perf = self.invoke(model_error=fail)
+        self.assertIsInstance(error, RuntimeError)
+        summary.assert_not_called()
+        conn.commit.assert_not_called()
+        queue.assert_called_once()
+        self.assertEqual(queue.call_args.kwargs['meta']['duration_ms'], 9000)
+        self.assertEqual(perf['failed'], 1)
+
+    def test_cooldown_skips_model_and_does_not_overwrite_success(self):
+        with patch.object(worker, 'deferred', return_value=True):
+            conn, summary, batch, model, error, perf = self.invoke()
+        self.assertIsNone(error)
+        model.assert_not_called()
+        summary.assert_not_called()
+        self.assertEqual(perf['retry_deferred'], 1)
 
     def test_batch_passes_bound_values_in_consistent_column_order(self):
         rows = [dict(session_id='s', summary_version='v', source_message_id=1, text_content="a'b"),
